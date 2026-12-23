@@ -75,6 +75,9 @@ public:
     bool isActive() const noexcept { return isActive_; }
     bool isDroneFx() const noexcept { return droneFxActive_; }
     bool isGateOpen() const noexcept { return gateOpen_; }
+    // The key is up but the sustain pedal is keeping the note going
+    bool isPedalHeld() const noexcept { return pedalHeld_; }
+    void setPedalHeld(bool held) noexcept { pedalHeld_ = held; }
     int getMidiNote() const noexcept { return midiNote_; }
     int16_t getChannel() const noexcept { return channel_; }
     int32_t getClapNoteId() const noexcept { return clapNoteId_; }
@@ -93,6 +96,7 @@ private:
     int voiceIndex_ = 0;
     bool isActive_ = false;
     bool gateOpen_ = false;
+    bool pedalHeld_ = false;
     bool droneFxActive_ = false;
     int midiNote_ = 60;
     int16_t channel_ = 0;

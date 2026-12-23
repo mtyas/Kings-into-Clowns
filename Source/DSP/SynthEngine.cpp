@@ -32,6 +32,7 @@ void SynthEngine::reset() noexcept {
     marbles_.reset();
     terminatedNotes_.clear();
     noteCounter_ = 0;
+    channels_.fill({});
     scopeExciterRing_.fill(0.0f);
     scopeLeftRing_.fill(0.0f);
     scopeRightRing_.fill(0.0f);
@@ -107,6 +108,12 @@ SynthVoice* SynthEngine::handleNoteOn(int midiNote, float velocity, int16_t chan
 
     v->setNoteOnCounter(++noteCounter_);
     v->noteOn(midiNote, velocity, channel, clapNoteId, isLegato);
+    v->setPedalHeld(false);
+    const auto& cs = channelState(channel);
+    const auto& master = channels_[0];
+    v->setMpePitchBend(channel > 0 && cs.bendSemis != 0.0f ? cs.bendSemis : master.bendSemis);
+    v->setMpePressure(std::max(cs.pressure, master.pressure));
+    v->setMpeTimbre(std::max(cs.timbre, master.timbre));
     return v;
 }
 
@@ -116,13 +123,29 @@ void SynthEngine::handleNoteOff(int midiNote, float velocity, int16_t channel, i
         const bool matchId = (clapNoteId >= 0 && v.getClapNoteId() == clapNoteId);
         const bool matchNote = (v.getMidiNote() == midiNote && (channel < 0 || v.getChannel() == channel));
         if (matchId || matchNote) {
-            v.noteOff(velocity);
+            if (isSustained(v.getChannel()))
+                v.setPedalHeld(true);
+            else
+                v.noteOff(velocity);
+        }
+    }
+}
+
+void SynthEngine::handleSustainPedal(int16_t channel, bool down) noexcept {
+    channelState(channel).sustainPedal = down;
+    if (down) return;
+    for (auto& v : voices_) {
+        if (v.isActive() && v.isPedalHeld() && !isSustained(v.getChannel())) {
+            v.setPedalHeld(false);
+            v.noteOff(0.0f);
         }
     }
 }
 
 void SynthEngine::handleAllNotesOff() noexcept {
+    for (auto& c : channels_) c.sustainPedal = false;
     for (auto& v : voices_) {
+        v.setPedalHeld(false);
         if (v.isActive()) {
             v.noteOff(0.0f);
         }
@@ -130,6 +153,7 @@ void SynthEngine::handleAllNotesOff() noexcept {
 }
 
 void SynthEngine::handleChannelPressure(int16_t channel, float pressure) noexcept {
+    channelState(channel).pressure = pressure;
     for (auto& v : voices_) {
         if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0)) {
             v.setMpePressure(pressure);
@@ -138,7 +162,10 @@ void SynthEngine::handleChannelPressure(int16_t channel, float pressure) noexcep
 }
 
 void SynthEngine::handleController(int16_t channel, int ccNumber, float normalizedVal) noexcept {
-    if (ccNumber == 74 || ccNumber == 1) {
+    if (ccNumber == 64) {
+        handleSustainPedal(channel, normalizedVal >= 0.5f);
+    } else if (ccNumber == 74 || ccNumber == 1) {
+        channelState(channel).timbre = normalizedVal;
         for (auto& v : voices_) {
             if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0)) {
                 v.setMpeTimbre(normalizedVal);
@@ -150,6 +177,7 @@ void SynthEngine::handleController(int16_t channel, int ccNumber, float normaliz
 }
 
 void SynthEngine::handlePitchWheel(int16_t channel, float pitchBendSemis) noexcept {
+    channelState(channel).bendSemis = pitchBendSemis;
     for (auto& v : voices_) {
         if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0)) {
             v.setMpePitchBend(pitchBendSemis);

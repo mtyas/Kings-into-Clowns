@@ -16,6 +16,7 @@ void SynthVoice::prepare(double sampleRate, int voiceIndex) noexcept {
 void SynthVoice::reset() noexcept {
     isActive_ = false;
     gateOpen_ = false;
+    pedalHeld_ = false;
     droneFxActive_ = false;
     midiNote_ = 60;
     channel_ = 0;

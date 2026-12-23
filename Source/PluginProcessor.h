@@ -101,6 +101,10 @@ private:
     float raw(Raw r) const noexcept { return rawParams_[static_cast<size_t>(r)]->load(std::memory_order_relaxed); }
     ric::dsp::EngineParameters gatherEngineParameters() const noexcept;
 
+    // Filled in by createParameterLayout() while apvts_ is being constructed, so it must be
+    // declared (and therefore constructed) before apvts_.
+    std::vector<ric::core::ClapPolyParameter*> polyParams_;
+
     juce::UndoManager undoManager_;
     juce::AudioProcessorValueTreeState apvts_;
     ric::dsp::SynthEngine synthEngine_;
@@ -108,7 +112,6 @@ private:
     ric::core::MidiLearnManager midiLearn_;
     std::unique_ptr<ric::core::PresetManager> presetManager_;
 
-    std::vector<ric::core::ClapPolyParameter*> polyParams_;
     std::array<std::atomic<float>*, static_cast<size_t>(Raw::Count)> rawParams_{};
 
     std::atomic<int> pendingAuditionNote_{ -1 };

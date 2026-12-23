@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "SynthVoice.h"
 #include "Wrappers/CloudsWrapper.h"
 #include "Wrappers/MarblesWrapper.h"
@@ -68,6 +69,22 @@ private:
                                 const EngineParameters& params,
                                 ric::core::LockFreeVisualFifo& visualFifo) noexcept;
     void captureScopes(const float* exciter, const float* outL, const float* outR, size_t n) noexcept;
+
+    // Last controller values per MIDI channel, so a note started while the wheel is held (or a
+    // reused voice) begins with its own channel's expression instead of the previous note's.
+    struct ChannelState {
+        float bendSemis = 0.0f;
+        float pressure = 0.0f;
+        float timbre = 0.0f;
+        bool sustainPedal = false;
+    };
+    std::array<ChannelState, 16> channels_{};
+    ChannelState& channelState(int16_t ch) noexcept { return channels_[static_cast<size_t>(std::clamp<int>(ch, 0, 15))]; }
+    bool isSustained(int16_t ch) const noexcept {
+        // Channel 1 doubles as the MPE master channel, so its pedal holds every note
+        return channels_[0].sustainPedal || channels_[static_cast<size_t>(std::clamp<int>(ch, 0, 15))].sustainPedal;
+    }
+    void handleSustainPedal(int16_t channel, bool down) noexcept;
 
     double sampleRate_ = 48000.0;
     int currentMaxPolyphony_ = 8;

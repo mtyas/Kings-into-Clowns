@@ -434,8 +434,27 @@ void KingsIntoClownsProcessor::setSavedEditorWidth(int width) {
     apvts_.state.setProperty("uiWidth", width, nullptr);
 }
 
+namespace {
+// The mod matrix and MIDI map are saved next to the parameters. They must not stay in the parameter tree
+// after loading, or the next save would contain the old copy as well as the current one.
+void removeSavedExtras(juce::ValueTree& state) {
+    for (int i = state.getNumChildren(); --i >= 0;) {
+        const auto child = state.getChild(i);
+        if (child.hasType("ModMatrix") || child.hasType("MidiLearnMappings")) state.removeChild(i, nullptr);
+    }
+}
+
+// Projects saved by earlier versions can hold several copies; the last one is the newest.
+const juce::XmlElement* newestChild(const juce::XmlElement& xml, const char* name) {
+    const juce::XmlElement* newest = nullptr;
+    for (auto* child : xml.getChildWithTagNameIterator(name)) newest = child;
+    return newest;
+}
+} // namespace
+
 void KingsIntoClownsProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts_.copyState();
+    removeSavedExtras(state);
     state.setProperty("presetIndex", presetManager_ ? presetManager_->getCurrentIndex() : 0, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
 
@@ -453,13 +472,14 @@ void KingsIntoClownsProcessor::getStateInformation(juce::MemoryBlock& destData) 
 void KingsIntoClownsProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
     if (xmlState != nullptr && xmlState->hasTagName(apvts_.state.getType())) {
-        if (auto* modXml = xmlState->getChildByName("ModMatrix")) {
+        if (auto* modXml = newestChild(*xmlState, "ModMatrix")) {
             if (presetManager_) presetManager_->loadModMatrixFromXml(modXml);
         }
-        if (auto* midiXml = xmlState->getChildByName("MidiLearnMappings")) {
+        if (auto* midiXml = newestChild(*xmlState, "MidiLearnMappings")) {
             midiLearn_.loadFromXml(midiXml);
         }
         auto vt = juce::ValueTree::fromXml(*xmlState);
+        removeSavedExtras(vt);
         apvts_.replaceState(vt);
         if (presetManager_)
             presetManager_->setCurrentIndexSilently(static_cast<int>(vt.getProperty("presetIndex", 0)));
