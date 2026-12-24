@@ -115,7 +115,7 @@ public:
         g.setFont(Fonts::caps(10.0f, true));
         g.drawText(Tides::title(index_), text.removeFromTop(text.getHeight() * 0.5f), juce::Justification::bottomLeft);
         g.setColour(Palette::kMist);
-        g.setFont(Fonts::serif(11.0f, true));
+        g.setFont(Fonts::serif(12.0f, true));
         g.drawText(subtitle_, text.withWidth(r.getWidth() * 0.64f), juce::Justification::topLeft);
 
         if (routes_ > 0) {
@@ -194,8 +194,38 @@ private:
 
 //==============================================================================
 // Scrolling picture of an LFO's real output
-class TideTrace : public juce::Component {
+// Drag it sideways to make the tide quicker or slower
+class TideTrace : public juce::Component, public juce::SettableTooltipClient {
 public:
+    TideTrace() {
+        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+        setTooltip("Drag sideways to make the tide quicker or slower. Hold Shift for small steps, double-click to reset");
+    }
+    std::function<juce::RangedAudioParameter*()> speed; // the rate, or the division while synced
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        dragged_ = speed != nullptr ? speed() : nullptr;
+        if (dragged_ == nullptr) return;
+        lastX_ = e.position.x;
+        at_ = dragged_->getValue();
+        dragged_->beginChangeGesture();
+        repaint();
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (dragged_ == nullptr) return;
+        at_ = std::clamp(at_ + (e.position.x - lastX_) / static_cast<float>(getWidth()) * (e.mods.isShiftDown() ? 0.2f : 1.0f), 0.0f, 1.0f);
+        lastX_ = e.position.x;
+        dragged_->setValueNotifyingHost(at_);
+    }
+    void mouseUp(const juce::MouseEvent&) override {
+        if (dragged_ != nullptr) dragged_->endChangeGesture();
+        dragged_ = nullptr;
+        repaint();
+    }
+    void mouseDoubleClick(const juce::MouseEvent&) override {
+        if (auto* p = speed != nullptr ? speed() : nullptr) p->setValueNotifyingHost(p->getDefaultValue());
+    }
+
     void setColour(juce::Colour c) { colour_ = c; }
     void setHistory(const std::array<float, Tides::kHistory>& h, int write) { history_ = h; write_ = write; repaint(); }
 
@@ -229,9 +259,15 @@ public:
         Draw::glow(g, last, 10.0f, colour_, 0.9f);
         g.setColour(Palette::kMoon);
         g.fillEllipse(last.x - 2.0f, last.y - 2.0f, 4.0f, 4.0f);
+        if (dragged_ != nullptr) {
+            g.setFont(Fonts::serif(13.0f, true));
+            g.drawText(dragged_->getCurrentValueAsText(), getLocalBounds().reduced(10, 5), juce::Justification::topLeft);
+        }
     }
 
 private:
+    juce::RangedAudioParameter* dragged_ = nullptr;
+    float lastX_ = 0.0f, at_ = 0.0f;
     juce::Colour colour_ = Palette::kGold;
     std::array<float, Tides::kHistory> history_{};
     int write_ = 0;
@@ -239,7 +275,7 @@ private:
 
 //==============================================================================
 // ADSR you can shape by hand: drag the peak (attack), the shoulder (decay & sustain), the tail (release)
-class EnvelopeView : public juce::Component {
+class EnvelopeView : public juce::Component, public juce::SettableTooltipClient {
 public:
     EnvelopeView(juce::AudioProcessorValueTreeState& apvts, const char* a, const char* d, const char* s, const char* r)
         : params_{ apvts.getParameter(a), apvts.getParameter(d), apvts.getParameter(s), apvts.getParameter(r) } {
@@ -294,12 +330,25 @@ public:
             g.fillEllipse(c.x - 3.0f, c.y - 3.0f, 6.0f, 6.0f);
         }
 
-        g.setFont(Fonts::caps(8.5f));
+        g.setFont(Fonts::caps(10.0f));
         g.setColour(Palette::kFaint);
-        g.drawText("A", juce::Rectangle<float>(pts[0].x, r.getBottom() - 14.0f, pts[1].x - pts[0].x, 12.0f), juce::Justification::centred);
-        g.drawText("D", juce::Rectangle<float>(pts[1].x, r.getBottom() - 14.0f, pts[2].x - pts[1].x, 12.0f), juce::Justification::centred);
-        g.drawText("S", juce::Rectangle<float>(pts[2].x, r.getBottom() - 14.0f, pts[3].x - pts[2].x, 12.0f), juce::Justification::centred);
-        g.drawText("R", juce::Rectangle<float>(pts[3].x, r.getBottom() - 14.0f, pts[4].x - pts[3].x, 12.0f), juce::Justification::centred);
+        static const char* const names[] = { "A", "D", "S", "R" };
+        for (size_t i = 0; i < 4; ++i)
+            g.drawText(names[i], juce::Rectangle<float>(pts[i].x - 6.0f, r.getBottom() - 15.0f, pts[i + 1].x - pts[i].x + 12.0f, 13.0f), juce::Justification::centred);
+
+        // The point under the mouse says what it is set to
+        if (const int shown = dragHandle_ >= 0 ? dragHandle_ : hoverHandle_; shown >= 0) {
+            const auto text = [this](size_t i) { return params_[i]->getCurrentValueAsText(); };
+            g.setFont(Fonts::serif(13.0f, true));
+            g.setColour(Palette::kMoon);
+            g.drawText(shown == 0 ? "Attack " + text(0) : (shown == 1 ? "Decay " + text(1) + ", sustain " + text(2) : "Release " + text(3)),
+                       r.reduced(12.0f, 5.0f), juce::Justification::topRight);
+        }
+    }
+
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (const int h = handleAt(e.position); h >= 0)
+            for (auto i : involved(h)) attachments_[i]->setValueAsCompleteGesture(params_[i]->convertFrom0to1(params_[i]->getDefaultValue()));
     }
 
     void mouseMove(const juce::MouseEvent& e) override {
@@ -638,6 +687,14 @@ public:
             addChildComponent(*page.division);
         }
         addChildComponent(trace_);
+        trace_.speed = [this]() -> juce::RangedAudioParameter* {
+            if (!Tides::isLfo(selected_)) return nullptr;
+            const char* rates[3] = { ID::lfo1Rate, ID::lfo2Rate, ID::lfo3Rate };
+            const char* syncs[3] = { ID::lfo1Sync, ID::lfo2Sync, ID::lfo3Sync };
+            const char* divisions[3] = { ID::lfo1Division, ID::lfo2Division, ID::lfo3Division };
+            const bool synced = apvts_.getRawParameterValue(syncs[selected_])->load() > 0.5f;
+            return apvts_.getParameter(synced ? divisions[selected_] : rates[selected_]);
+        };
 
         // ENV pages
         const char* aIds[3] = { ID::env1Attack, ID::env2Attack, ID::env3Attack };
@@ -651,6 +708,7 @@ public:
             page.knobs[1] = std::make_unique<PoeticKnob>(apvts, dIds[i], "Decay", Palette::kRose, KnobTier::Trim, std::nullopt, nullptr, &midiLearn);
             page.knobs[2] = std::make_unique<PoeticKnob>(apvts, sIds[i], "Sustain", Palette::kRose, KnobTier::Trim, std::nullopt, nullptr, &midiLearn);
             page.knobs[3] = std::make_unique<PoeticKnob>(apvts, rIds[i], "Release", Palette::kRose, KnobTier::Trim, std::nullopt, nullptr, &midiLearn);
+            page.view->setTooltip("Drag the points to shape the envelope. Double-click one to reset it");
             addChildComponent(*page.view);
             for (auto& k : page.knobs) addChildComponent(*k);
         }
@@ -805,7 +863,7 @@ public:
             g.setColour(Palette::kRose.withAlpha(0.7f));
             g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.8f), 14.0f, 1.6f);
         } else {
-            g.setFont(Fonts::caps(9.0f));
+            g.setFont(Fonts::caps(10.0f));
             g.setColour(Palette::kFaint);
             g.drawText("MODULATION  -  DRAG A TIDE ONTO ANY DIAL", head, juce::Justification::centredLeft);
         }
@@ -820,7 +878,7 @@ public:
         const auto rc = routingArea();
         g.setColour(Palette::kEdgeSoft);
         g.drawVerticalLine(rc.getX() - 12, static_cast<float>(rc.getY() - 30), static_cast<float>(getHeight() - 14));
-        g.setFont(Fonts::caps(9.0f, true));
+        g.setFont(Fonts::caps(10.0f, true));
         g.setColour(Palette::kMist);
         g.drawText(routing_.isDestMode() ? "WHAT MOVES " + ric::mod::getDestName(routing_.getDest()).toUpperCase()
                                          : juce::String("WHERE IT FLOWS"),
@@ -920,7 +978,7 @@ private:
             const bool synced = apvts_.getRawParameterValue(syncIds[i])->load() > 0.5f;
             const int div = std::clamp(static_cast<int>(apvts_.getRawParameterValue(divIds[i])->load()), 0, kLfoDivisionNames.size() - 1);
             chips_[static_cast<size_t>(i)]->setSubtitle(juce::String(kShapeWords[shape]) + " "
-                + (synced ? kLfoDivisionNames[div] : juce::String(rate, rate < 1.0f ? 2 : 1) + "Hz"));
+                + (synced ? kLfoDivisionNames[div] : juce::String(rate, rate < 1.0f ? 2 : 1) + " Hz"));
             lfoPages_[static_cast<size_t>(i)].rate->setDimmed(synced);
         }
         chips_[3]->setSubtitle("amp & gate");

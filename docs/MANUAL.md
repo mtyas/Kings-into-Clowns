@@ -252,6 +252,9 @@ In both views, **drag a row left/right** to change its depth, click **×** to le
 Select an LFO chip to see its recent output, its **shape** (four drawn buttons), its **Rate**
 (0.02–20 Hz) and **Sync**.
 
+*Drag* the picture sideways to make the LFO quicker or slower (Shift for small steps, double-click
+to reset).
+
 With **Sync** on, the LFO follows the host tempo: choose one full cycle per *4 bars* down to
 *1/32*, including dotted and triplet values. While the transport plays, the LFO is locked to the
 bar — it starts in the same place every time you press play. *Rate* greys out while synced.
@@ -331,7 +334,7 @@ saved with the project and with patches you keep. *Morph X* and *Morph Y* can be
 |---|---|
 | **Tuning** | Load a Scala scale (`.scl`) and keyboard map (`.kbm`), or choose a built-in scale. If an MTS-ESP master is running, its tuning is used instead. |
 | **Wavetable** | Your own waves for the *Wavetable Matrix* voice. Files of 2048-sample cycles are read as such, up to 64 of them; *Harmonics* moves through them. |
-| **Own strings** + String 2 – 4 | Tunes the strings of the two sympathetic models yourself, in semitones above the note. |
+| **Own strings** + 2nd, 3rd, 4th | Tunes the strings of the two sympathetic models yourself, in semitones above the note. |
 | **Bend**, **MPE bend** | Pitch bend ranges in semitones: for channel 1, and for single notes on the other channels. They belong to your project, not to patches. |
 
 ---
@@ -342,10 +345,11 @@ saved with the project and with patches you keep. *Morph X* and *Morph Y* can be
 |---|---|
 | Drag up/down | Change the value. Hold **Shift** for velocity-sensitive dragging (move slowly for fine steps). |
 | Double-click | Return to the default. |
+| Click the name | Type a value, with or without its unit. |
 | Mouse wheel | Nudge. |
 | Hover | Shows the value in place of the label; the name returns as soon as the pointer leaves. |
 | Click | Lists the tides moving this dial in the right-hand column. |
-| Right-click | Menu: return to default, learn / forget a MIDI CC, connect any tide at ±10/25/50 %, still all tides on this dial. |
+| Right-click | Menu: type a value, return to default, learn / forget a MIDI CC, connect any tide at ±10/25/50 %, still all tides on this dial. |
 | Drop a tide | Connects that tide. |
 
 On every modulated dial, the **gold moon** riding the rim shows where the modulation has taken the

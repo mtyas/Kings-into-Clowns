@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Core/ValueText.h"
 #include "PluginEditor.h"
 #include <cmath>
 
@@ -24,12 +25,14 @@ KingsIntoClownsProcessor::KingsIntoClownsProcessor()
 juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::createParameterLayout() {
     using namespace ric::params;
     using namespace ric::mod;
+    namespace ValueText = ric::core::ValueText;
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> layout;
 
     auto addPolyFloat = [&](const char* id, const char* name, float minV, float maxV, float stepV, float defV, Dest destTag, bool isPoly = true) {
         juce::NormalisableRange<float> range(minV, maxV, stepV);
         auto param = std::make_unique<ric::core::ClapPolyParameter>(
-            juce::ParameterID{ id, 1 }, name, range, defV, static_cast<int>(destTag), isPoly);
+            juce::ParameterID{ id, 1 }, name, range, defV, static_cast<int>(destTag), isPoly,
+            ValueText::attributes(ValueText::unitFor(range), range));
         polyParams_.push_back(param.get());
         layout.push_back(std::move(param));
     };
@@ -81,24 +84,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::cr
     addPolyFloat(ID::cloudsDryWet,    "Cloud Mix",         0.0f,  1.0f, 0.001f, 0.46f, Dest::CloudsDryWet,    false);
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::cloudsSpread, 1 }, "Cloud Width",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.82f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.82f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f)), juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f))));
 
     // 4. 3 Independent LFOs
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::lfo1Rate, 1 }, "LFO 1 Rate",
-        juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f), 0.28f));
+        juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f), 0.28f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f)), juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f))));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ ID::lfo1Shape, 1 }, "LFO 1 Shape", kLfoShapeNames, 0));
 
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::lfo2Rate, 1 }, "LFO 2 Rate",
-        juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f), 0.19f));
+        juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f), 0.19f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f)), juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f))));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ ID::lfo2Shape, 1 }, "LFO 2 Shape", kLfoShapeNames, 1));
 
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::lfo3Rate, 1 }, "LFO 3 Rate",
-        juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f), 0.11f));
+        juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f), 0.11f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f)), juce::NormalisableRange<float>(0.02f, 20.0f, 0.001f, 0.35f))));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ ID::lfo3Shape, 1 }, "LFO 3 Shape", kLfoShapeNames, 0));
 
@@ -115,16 +118,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::cr
     auto addAdsr = [&](const char* idA, const char* idD, const char* idS, const char* idR, const juce::String& prefix) {
         layout.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ idA, 1 }, prefix + " Attack",
-            juce::NormalisableRange<float>(0.001f, 5.0f, 0.001f, 0.35f), 0.015f));
+            juce::NormalisableRange<float>(0.001f, 5.0f, 0.001f, 0.35f), 0.015f, ValueText::attributes(ValueText::Unit::Seconds, juce::NormalisableRange<float>(0.001f, 5.0f, 0.001f, 0.35f))));
         layout.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ idD, 1 }, prefix + " Decay",
-            juce::NormalisableRange<float>(0.01f, 8.0f, 0.001f, 0.4f), 1.8f));
+            juce::NormalisableRange<float>(0.01f, 8.0f, 0.001f, 0.4f), 1.8f, ValueText::attributes(ValueText::Unit::Seconds, juce::NormalisableRange<float>(0.01f, 8.0f, 0.001f, 0.4f))));
         layout.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ idS, 1 }, prefix + " Sustain",
-            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.40f));
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.40f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f)), juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f))));
         layout.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ idR, 1 }, prefix + " Release",
-            juce::NormalisableRange<float>(0.02f, 12.0f, 0.001f, 0.4f), 3.2f));
+            juce::NormalisableRange<float>(0.02f, 12.0f, 0.001f, 0.4f), 3.2f, ValueText::attributes(ValueText::Unit::Seconds, juce::NormalisableRange<float>(0.02f, 12.0f, 0.001f, 0.4f))));
     };
     addAdsr(ID::env1Attack, ID::env1Decay, ID::env1Sustain, ID::env1Release, "ENV 1 (Amp)");
     addAdsr(ID::env2Attack, ID::env2Decay, ID::env2Sustain, ID::env2Release, "ENV 2");
@@ -139,21 +142,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::cr
         juce::ParameterID{ ID::marblesDivision, 1 }, "Loom Sync Division", kMarblesDivisionNames, 4));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::marblesRate, 1 }, "Loom Free Rate",
-        juce::NormalisableRange<float>(0.25f, 16.0f, 0.01f, 0.45f), 2.5f));
+        juce::NormalisableRange<float>(0.25f, 16.0f, 0.01f, 0.45f), 2.5f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.25f, 16.0f, 0.01f, 0.45f)), juce::NormalisableRange<float>(0.25f, 16.0f, 0.01f, 0.45f))));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::marblesDejaVu, 1 }, "Loom Deja Vu",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.50f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.50f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f)), juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f))));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::marblesSpread, 1 }, "Loom Spread",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.45f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.45f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f)), juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f))));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::marblesSteps, 1 }, "Loom Steps",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.75f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.75f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f)), juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f))));
     layout.push_back(std::make_unique<juce::AudioParameterInt>(
         juce::ParameterID{ ID::marblesLength, 1 }, "Loom Length", 1, 16, 8));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::marblesJitter, 1 }, "Loom Drift",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.14f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.14f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f)), juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f))));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ ID::marblesPitchTarget, 1 }, "Loom Melody To", kLoomPitchTargetNames, 1));
 
@@ -162,11 +165,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::cr
         juce::ParameterID{ ID::polyphonyMode, 1 }, "Polyphony", kPolyphonyModeNames, 2));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ID::masterGain, 1 }, "Master Gain",
-        juce::NormalisableRange<float>(-24.0f, 6.0f, 0.01f), 0.0f));
+        juce::NormalisableRange<float>(-24.0f, 6.0f, 0.01f), 0.0f, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(-24.0f, 6.0f, 0.01f)), juce::NormalisableRange<float>(-24.0f, 6.0f, 0.01f))));
 
     // Added in 0.78
     const auto addFloat = [&layout](const char* id, const char* name, float lo, float hi, float step, float def) {
-        layout.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ id, 1 }, name, juce::NormalisableRange<float>(lo, hi, step), def));
+        layout.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ id, 1 }, name, juce::NormalisableRange<float>(lo, hi, step), def, ValueText::attributes(ValueText::unitFor(juce::NormalisableRange<float>(lo, hi, step)), juce::NormalisableRange<float>(lo, hi, step))));
     };
     const auto addChoice = [&layout](const char* id, const char* name, const juce::StringArray& names, int def) {
         layout.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ id, 1 }, name, names, def));

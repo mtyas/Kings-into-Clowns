@@ -251,6 +251,7 @@ public:
         addButton(free_, "Free all", "Gives every step back to chance");
         keep_.onClick = [this] { processor_.getSynthEngine().getLoomPattern().keepAll(true); processor_.projectChanged(); };
         free_.onClick = [this] { processor_.getSynthEngine().getLoomPattern().keepAll(false); processor_.projectChanged(); };
+        drag_.setColours(Palette::kWell, Palette::kIris);
         addAndMakeVisible(drag_);
 
         addToggle(morphOn_, ID::morphOn, "Morph", Palette::kGold, "While on, the pad moves every dial between the corners you filled. Voice, body and cloud models stay as they are.");
@@ -264,9 +265,9 @@ public:
             menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&wavetable_));
         };
         addToggle(chordOn_, ID::ownChord, "Own strings", Palette::kJade, "Tunes the sympathetic strings to the three dials beside it, in semitones above the note");
-        addKnob(ID::chord2, "String 2", Palette::kJade, "The second string, in semitones above the note");
-        addKnob(ID::chord3, "String 3", Palette::kJade, "The third string, in semitones above the note");
-        addKnob(ID::chord4, "String 4", Palette::kJade, "The fourth string, in semitones above the note");
+        addKnob(ID::chord2, "2nd", Palette::kJade, "The second string, in semitones above the note");
+        addKnob(ID::chord3, "3rd", Palette::kJade, "The third string, in semitones above the note");
+        addKnob(ID::chord4, "4th", Palette::kJade, "The fourth string, in semitones above the note");
         addKnob(ID::bendRange, "Bend", Palette::kMoon, "Pitch bend range in semitones, for ordinary keyboards");
         addKnob(ID::mpeBendRange, "MPE bend", Palette::kMoon, "Pitch bend range of single notes, on MIDI channels 2 to 16. Many MPE keyboards use 48.");
     }
@@ -275,6 +276,7 @@ public:
         if (!isVisible()) return;
         loom_.update(s);
         morph_.update();
+        for (size_t k = 2; k < 5; ++k) knobs_[k]->setDimmed(!chordOn_.getToggleState());
         const auto sound = processor_.getCloudSoundName();
         loadSound_.setButtonText(sound.isNotEmpty() ? sound : juce::String("Load a sound..."));
         const auto table = processor_.getWavetableName();

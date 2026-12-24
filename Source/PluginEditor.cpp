@@ -344,7 +344,7 @@ private:
         g.setColour(Palette::kMoon);
         g.setFont(Fonts::serif(25.0f, true));
         g.drawText("Kings into Clowns", juce::Rectangle<float>(80.0f, 10.0f, 300.0f, 30.0f), juce::Justification::centredLeft);
-        g.setFont(Fonts::caps(8.5f));
+        g.setFont(Fonts::caps(9.5f));
         g.setColour(Palette::kFaint);
         g.drawText("A RESONATOR & CLOUD INSTRUMENT  -  MTYAS", juce::Rectangle<float>(81.0f, 40.0f, 320.0f, 14.0f), juce::Justification::centredLeft);
 
