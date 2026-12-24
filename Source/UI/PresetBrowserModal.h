@@ -162,7 +162,9 @@ private:
         categoryButtons_.clear();
 
         // Categories come from the presets themselves, so every filter shows something
-        for (const auto& cat : presetManager_.getCategories()) {
+        auto categories = presetManager_.getCategories();
+        categories.insert(juce::jmin(1, categories.size()), kFavourites); // after "All"
+        for (const auto& cat : categories) {
             auto btn = std::make_unique<juce::TextButton>(cat);
             btn->setColour(juce::TextButton::buttonOnColourId, Palette::kGold);
             btn->onClick = [this, cat]() {
@@ -172,18 +174,20 @@ private:
             addAndMakeVisible(*btn);
             categoryButtons_.push_back(std::move(btn));
         }
-        if (!presetManager_.getCategories().contains(selectedCategory_)) selectedCategory_ = "All";
+        if (!categories.contains(selectedCategory_)) selectedCategory_ = "All";
         resized();
     }
 
     void rebuildFilteredList() {
         filteredIndices_.clear();
+        favourites_ = juce::StringArray::fromLines(favouritesFile().loadFileAsString().trim());
         const auto query = searchEditor_.getText().trim();
         const auto& all = presetManager_.getAllPresets();
         for (size_t i = 0; i < all.size(); ++i) {
             const auto& p = all[i];
             const bool catOk = selectedCategory_ == "All"
                             || (selectedCategory_ == "User" && !p.isFactory)
+                            || (selectedCategory_ == kFavourites && favourites_.contains(favouriteKey(p)))
                             || p.category.equalsIgnoreCase(selectedCategory_);
             const bool textOk = query.isEmpty()
                              || p.name.containsIgnoreCase(query)
@@ -230,7 +234,13 @@ private:
             g.fillRoundedRectangle(row, 10.0f);
         }
 
-        auto text = row.reduced(16.0f, 5.0f);
+        const bool starred = favourites_.contains(favouriteKey(p));
+        juce::Path star;
+        star.addStar({ kStarWidth * 0.5f + 2.0f, row.getCentreY() }, 5, 3.2f, 7.0f);
+        g.setColour(starred ? Palette::kGold : Palette::kFaint);
+        if (starred) g.fillPath(star); else g.strokePath(star, juce::PathStrokeType(1.0f));
+
+        auto text = row.reduced(16.0f, 5.0f).withLeft(row.getX() + kStarWidth);
         auto meta = text.removeFromRight(170.0f);
         g.setFont(Fonts::sans(14.0f, rowIsSelected));
         g.setColour(Palette::kMoon);
@@ -244,7 +254,28 @@ private:
         g.drawText((p.category + (p.isFactory ? "" : "  -  yours")).toUpperCase(), meta, juce::Justification::centredRight);
     }
 
-    void listBoxItemClicked(int row, const juce::MouseEvent&) override { loadRow(row); }
+    void listBoxItemClicked(int row, const juce::MouseEvent& e) override {
+        if (e.x < kStarWidth) toggleFavourite(row);
+        else loadRow(row);
+    }
+
+    // The star marks a patch without loading it
+    void toggleFavourite(int row) {
+        if (row < 0 || row >= static_cast<int>(filteredIndices_.size())) return;
+        const auto key = favouriteKey(presetManager_.getAllPresets()[static_cast<size_t>(filteredIndices_[static_cast<size_t>(row)])]);
+        auto keys = juce::StringArray::fromLines(favouritesFile().loadFileAsString().trim()); // another window may have changed it
+        keys.removeEmptyStrings();
+        if (keys.contains(key)) keys.removeString(key);
+        else keys.add(key);
+        favouritesFile().getParentDirectory().createDirectory();
+        favouritesFile().replaceWithText(keys.joinIntoString("\n"));
+        const auto top = presetListBox_.getViewport()->getViewPosition();
+        rebuildFilteredList();
+        presetListBox_.getViewport()->setViewPosition(top);
+    }
+
+    juce::File favouritesFile() const { return presetManager_.getUserPresetDirectory().getChildFile("favourites.txt"); }
+    template <typename Patch> static juce::String favouriteKey(const Patch& p) { return p.category + "/" + p.name; }
 
     void loadRow(int row) {
         if (row >= 0 && row < static_cast<int>(filteredIndices_.size())) {
@@ -257,7 +288,8 @@ private:
     }
 
     void listBoxItemDoubleClicked(int row, const juce::MouseEvent& e) override {
-        listBoxItemClicked(row, e);
+        if (e.x < kStarWidth) return;
+        loadRow(row);
         setVisible(false);
     }
 
@@ -272,7 +304,7 @@ private:
             const auto* cur = presetManager_.getCurrentPreset();
             name = cur ? cur->name + " (variation)" : "Untitled patch";
         }
-        const juce::String cat = (selectedCategory_ == "All" || selectedCategory_ == "User") ? "User" : selectedCategory_;
+        const juce::String cat = (selectedCategory_ == "All" || selectedCategory_ == "User" || selectedCategory_ == kFavourites) ? "User" : selectedCategory_;
         const juce::String poem = poemEditor_.getText().trim().isEmpty() ? "A patch of my own." : poemEditor_.getText().trim();
         presetManager_.saveUserPreset(name, cat, poem);
         saveNameEditor_.clear();
@@ -322,7 +354,10 @@ private:
 
     ric::core::PresetManager& presetManager_;
     std::function<void()> onPresetChanged_;
+    static constexpr const char* kFavourites = "Favourites";
+    static constexpr int kStarWidth = 30;
     juce::String selectedCategory_ = "All";
+    juce::StringArray favourites_;
     std::vector<int> filteredIndices_;
 
     juce::Rectangle<int> cardBounds_;

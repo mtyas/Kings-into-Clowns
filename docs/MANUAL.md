@@ -362,6 +362,7 @@ the search field finds words in names, categories *and* lines of verse.
 
 - **Init** starts from a blank page: a plain mallet strike on one string, a light cloud, every
   tide disconnected. It is not in the patch list; ‹ › from Init go to the first / last patch.
+- **The star** beside a patch marks it as a favourite; **Favourites** on the left shows only those.
 - **Click** a patch to hear it, **double-click** (or press Enter) to choose it and close.
 
 ![Init](images/init.png)
