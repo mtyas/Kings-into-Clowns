@@ -6,6 +6,7 @@
 #include "Modulation/EnvGenerator.h"
 #include "Modulation/PolyLFO.h"
 #include "Modulation/ModMatrix.h"
+#include "../Tuning/NoteTuning.h"
 #include <array>
 #include <cstdint>
 
@@ -34,6 +35,10 @@ struct VoiceContextParams {
     std::array<float, 3> lfoBeats{ 1.0f, 1.0f, 1.0f };   // cycle length in quarter notes when synced
     int loomPitchTarget = 1;                             // 0 rhythm only, 1 voice & body, 2 voice, 3 body
     std::array<ADSRParams, 3> envs{};
+    bool ownChord = false;                               // the body's strings follow `chord` (semitones)
+    std::array<float, 3> chord{ 7.0f, 12.0f, 19.0f };
+    const UserWavetable* wavetable = nullptr;
+    const NoteTuning* tuning = nullptr;
 
     std::array<float, ric::mod::ModMatrix::kNumDests> baseDestParams{};
 };
@@ -75,6 +80,9 @@ public:
     bool isActive() const noexcept { return isActive_; }
     bool isDroneFx() const noexcept { return droneFxActive_; }
     bool isGateOpen() const noexcept { return gateOpen_; }
+    // The key is up but the sustain pedal is keeping the note going
+    bool isPedalHeld() const noexcept { return pedalHeld_; }
+    void setPedalHeld(bool held) noexcept { pedalHeld_ = held; }
     int getMidiNote() const noexcept { return midiNote_; }
     int16_t getChannel() const noexcept { return channel_; }
     int32_t getClapNoteId() const noexcept { return clapNoteId_; }
@@ -93,6 +101,7 @@ private:
     int voiceIndex_ = 0;
     bool isActive_ = false;
     bool gateOpen_ = false;
+    bool pedalHeld_ = false;
     bool droneFxActive_ = false;
     int midiNote_ = 60;
     int16_t channel_ = 0;

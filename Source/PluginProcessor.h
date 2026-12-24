@@ -7,6 +7,11 @@
 #include "Core/FactoryPresets.h"
 #include "Core/MidiLearnManager.h"
 #include "Core/PresetManager.h"
+#include "Core/MorphPad.h"
+#include "Core/MidiCapture.h"
+#include "Core/Handoff.h"
+#include "Tuning/NoteTuning.h"
+#include "UI/ABCompare.h"
 #include "DSP/SynthEngine.h"
 #include <array>
 #include <vector>
@@ -26,7 +31,10 @@
     X(env3Attack) X(env3Decay) X(env3Sustain) X(env3Release) \
     X(marblesEnable) X(marblesTempoSync) X(marblesDivision) X(marblesRate) X(marblesDejaVu) \
     X(marblesSpread) X(marblesSteps) X(marblesLength) X(marblesJitter) X(marblesPitchTarget) \
-    X(polyphonyMode) X(masterGain)
+    X(polyphonyMode) X(masterGain) \
+    X(cloudsMemory) X(cloudsSync) X(cloudsDivision) X(cloudsReverse) X(cloudsScatter) X(cloudsSnap) \
+    X(loomScale) X(loomMidiOut) X(ownChord) X(chord2) X(chord3) X(chord4) \
+    X(morphOn) X(morphX) X(morphY) X(bendRange) X(mpeBendRange)
 
 class KingsIntoClownsProcessor : public juce::AudioProcessor,
                                  public clap_juce_extensions::clap_properties,
@@ -46,7 +54,7 @@ public:
 
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; } // the loom's notes
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 6.0; }
 
@@ -74,10 +82,26 @@ public:
     // Accessors for Editor UI
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
     juce::UndoManager& getUndoManager() noexcept { return undoManager_; }
+    ABCompare& getABCompare() noexcept { return abCompare_; }
     ric::core::MidiLearnManager& getMidiLearnManager() noexcept { return midiLearn_; }
     ric::core::PresetManager& getPresetManager() noexcept { return *presetManager_; }
     ric::core::LockFreeVisualFifo& getVisualFifo() noexcept { return visualFifo_; }
     ric::dsp::SynthEngine& getSynthEngine() noexcept { return synthEngine_; }
+    ric::core::MorphPad& getMorphPad() noexcept { return morph_; }
+    NoteTuning& getTuning() noexcept { return tuning_; }
+    MidiCapture::Clip getLoomClip(int bars) const { return loomCapture_.getLastBars(bars); }
+
+    // Puts a sound file into the clouds' memory and freezes it there. Returns what went wrong, or nothing
+    juce::String loadCloudSound(const juce::File& file);
+    juce::String getCloudSoundName() const;
+
+    // Replaces the waves of the Wavetable Matrix voice; an empty file name brings the built-in ones back
+    juce::String loadWavetable(const juce::File& file);
+    void clearWavetable();
+    juce::String getWavetableName() const { return wavetableName_; }
+
+    // Tells the host that something changed which isn't a parameter
+    void projectChanged() { updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); }
     juce::String getCurrentPoemSubtitle() const;
 
     // Remembered editor width (the editor keeps a fixed aspect ratio)
@@ -98,18 +122,53 @@ private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void bindClapPolyCallbacks();
     void cacheRawParameters();
-    float raw(Raw r) const noexcept { return rawParams_[static_cast<size_t>(r)]->load(std::memory_order_relaxed); }
+    float raw(Raw r) const noexcept {
+        const auto i = static_cast<size_t>(r);
+        return morphing_ && morph_.blends(i) ? morph_.get(i) : rawParams_[i]->load(std::memory_order_relaxed);
+    }
+    void setWavetable(std::unique_ptr<ric::dsp::UserWavetable> table);
+    void savePatchExtras(juce::XmlElement& xml) const;
+    void loadPatchExtras(const juce::XmlElement* xml);
+    void setCloudSound(std::shared_ptr<ric::dsp::CloudSound> sound);
+    std::shared_ptr<ric::dsp::CloudSound> getHeldSound() const;
+    void captureTransport(const juce::MidiBuffer& notes, int numSamples, double bpm, double beatsPerBar, bool playing, double ppq) noexcept {
+        loomCapture_.record(notes, numSamples, getSampleRate(), bpm, beatsPerBar, playing, ppq);
+    }
     ric::dsp::EngineParameters gatherEngineParameters() const noexcept;
+
+    // Filled in by createParameterLayout() while apvts_ is being constructed, so it must be
+    // declared (and therefore constructed) before apvts_.
+    std::vector<ric::core::ClapPolyParameter*> polyParams_;
 
     juce::UndoManager undoManager_;
     juce::AudioProcessorValueTreeState apvts_;
     ric::dsp::SynthEngine synthEngine_;
     ric::core::LockFreeVisualFifo visualFifo_;
     ric::core::MidiLearnManager midiLearn_;
+    ABCompare abCompare_{ *this, { "MidiLearnMappings" } };
     std::unique_ptr<ric::core::PresetManager> presetManager_;
 
-    std::vector<ric::core::ClapPolyParameter*> polyParams_;
     std::array<std::atomic<float>*, static_cast<size_t>(Raw::Count)> rawParams_{};
+
+    ric::core::MorphPad morph_;
+    bool morphing_ = false; // audio thread
+    NoteTuning tuning_;
+    juce::MidiBuffer loomNotes_;
+    MidiCapture loomCapture_;
+
+    ric::core::Handoff<ric::dsp::UserWavetable> wavetable_;
+    juce::String wavetableName_, wavetableText_;
+
+    // The frozen memory, kept over a change of sample rate and saved with the project
+    mutable juce::CriticalSection soundLock_;
+    std::shared_ptr<ric::dsp::CloudSound> heldSound_;       // waiting for, or already in, the clouds
+    juce::String soundName_;
+    std::atomic<bool> soundReleased_{ false };
+    double preparedRate_ = 48000.0;
+    mutable juce::uint32 savedVersion_ = 0xffffffffu;
+    mutable juce::String savedSound_, savedName_;
+    mutable std::weak_ptr<ric::dsp::CloudSound> savedSource_;
+    bool prepared_ = false;
 
     std::atomic<int> pendingAuditionNote_{ -1 };
     std::atomic<float> pendingAuditionVel_{ 0.0f };

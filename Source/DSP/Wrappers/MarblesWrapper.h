@@ -1,5 +1,6 @@
 #pragma once
 #include "../../Core/StmDspCore.h"
+#include "../LoomPattern.h"
 #include <array>
 #include <cmath>
 #include <algorithm>
@@ -17,6 +18,7 @@ struct MarblesPatch {
     int loopLength = 8;       // [1..16] steps
     float spread = 0.5f;      // [0..1] Voltage distribution width
     float steps = 0.7f;       // [0..1] <0.5 smooth slewed, >=0.5 quantized scale steps
+    int scale = 0;            // see quantizeToScaleSemitones
 };
 
 struct MarblesState {
@@ -46,11 +48,10 @@ public:
         periodVariation_ = 1.0f;
         stepIndex_ = 0;
         for (size_t i = 0; i < kLoopSize; ++i) {
-            dejaVuT_[i]  = (i * 0.23f + 0.15f) - std::floor(i * 0.23f + 0.15f);
-            dejaVuX1_[i] = std::sin(static_cast<float>(i) * 0.85f) * 0.65f;
             dejaVuX2_[i] = std::cos(static_cast<float>(i) * 1.15f) * 0.65f;
             dejaVuX3_[i] = std::sin(static_cast<float>(i) * 0.45f + 1.0f) * 0.65f;
         }
+        pattern_.reset(false);
         slewX1_ = 0.0f;
         slewX2_ = 0.0f;
         slewX3_ = 0.0f;
@@ -112,8 +113,10 @@ public:
 
             const float lockProb = 1.0f - std::abs(dv - 0.5f) * 2.0f;
             if (rng_.GetFloat() > lockProb) {
-                dejaVuT_[stepIndex_]  = rng_.GetFloat();
-                dejaVuX1_[stepIndex_] = sampleDistribution(patch.spread);
+                LoomPattern::Step fresh;
+                fresh.kind = rng_.GetFloat() < 0.52f ? LoomPattern::Strum : LoomPattern::Cloud;
+                fresh.value = sampleDistribution(patch.spread);
+                if (!pattern_.get(static_cast<int>(stepIndex_)).kept) pattern_.set(static_cast<int>(stepIndex_), fresh);
                 dejaVuX2_[stepIndex_] = sampleDistribution(patch.spread);
                 dejaVuX3_[stepIndex_] = sampleDistribution(patch.spread);
             }
@@ -123,15 +126,14 @@ public:
             periodVariation_ = std::clamp(1.0f + rng_.GetGaussian() * jit * 0.55f, 0.35f, 2.2f);
 
             // T1 / T2 / T3 Bernoulli gate routing
-            const float u = dejaVuT_[stepIndex_];
+            const auto step = pattern_.get(static_cast<int>(stepIndex_));
             out.trigT2 = true; // Master clock pulse
-            if (u < 0.52f) {
-                out.trigT1 = true;
-            } else {
-                out.trigT3 = true;
-            }
+            out.trigT1 = step.kind == LoomPattern::Strum;
+            out.trigT3 = step.kind == LoomPattern::Cloud;
 
-            targetX1_ = quantizeVoltage(dejaVuX1_[stepIndex_], patch.steps);
+            // A step drawn by hand means exactly the note it shows
+            targetX1_ = step.kept ? step.value : quantizeVoltage(step.value, patch.steps);
+            justStepped_ = true;
             targetX2_ = quantizeVoltage(dejaVuX2_[stepIndex_], patch.steps);
             targetX3_ = quantizeVoltage(dejaVuX3_[stepIndex_], patch.steps);
         }
@@ -142,6 +144,8 @@ public:
             : 0.85f;
 
         ONE_POLE(slewX1_, targetX1_, slewCoeff);
+        if (justStepped_ && patch.steps >= 0.45f && pattern_.get(static_cast<int>(stepIndex_)).kept) slewX1_ = targetX1_;
+        justStepped_ = false;
         ONE_POLE(slewX2_, targetX2_, slewCoeff);
         ONE_POLE(slewX3_, targetX3_, slewCoeff);
 
@@ -153,11 +157,23 @@ public:
         return out;
     }
 
-    const std::array<float, kLoopSize>& getLoopX1() const noexcept { return dejaVuX1_; }
+    LoomPattern& getPattern() noexcept { return pattern_; }
+    const LoomPattern& getPattern() const noexcept { return pattern_; }
 
     // Quantizes a normalized [-1..1] CV to a musical scale offset in semitones
-    static float quantizeToScaleSemitones(float bipolarCv, float spreadSemitones = 14.0f) noexcept {
-        static constexpr std::array<float, 7> kScale = { 0.0f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f, 12.0f };
+    static float quantizeToScaleSemitones(float bipolarCv, float spreadSemitones = 14.0f, int scale = 0) noexcept {
+        static constexpr std::array<std::array<float, 13>, 9> kScales = {{
+            { 0, 2, 3, 5, 7, 10, 12, 12, 12, 12, 12, 12, 12 },  // the original
+            { 0, 2, 4, 5, 7, 9, 11, 12, 12, 12, 12, 12, 12 },   // major
+            { 0, 2, 3, 5, 7, 8, 10, 12, 12, 12, 12, 12, 12 },   // minor
+            { 0, 2, 3, 5, 7, 9, 10, 12, 12, 12, 12, 12, 12 },   // dorian
+            { 0, 2, 3, 5, 7, 8, 11, 12, 12, 12, 12, 12, 12 },   // harmonic minor
+            { 0, 2, 4, 7, 9, 12, 12, 12, 12, 12, 12, 12, 12 },  // major pentatonic
+            { 0, 3, 5, 7, 10, 12, 12, 12, 12, 12, 12, 12, 12 }, // minor pentatonic
+            { 0, 2, 4, 6, 8, 10, 12, 12, 12, 12, 12, 12, 12 },  // whole tone
+            { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 },       // chromatic
+        }};
+        const auto& kScale = kScales[static_cast<size_t>(std::clamp(scale, 0, static_cast<int>(kScales.size()) - 1))];
         const float rawSemis = bipolarCv * spreadSemitones;
         const float octaves = std::floor(rawSemis / 12.0f);
         const float rem = rawSemis - octaves * 12.0f;
@@ -196,8 +212,8 @@ private:
     float periodVariation_ = 1.0f;
     size_t stepIndex_ = 0;
 
-    std::array<float, kLoopSize> dejaVuT_{};
-    std::array<float, kLoopSize> dejaVuX1_{};
+    LoomPattern pattern_;
+    bool justStepped_ = false;
     std::array<float, kLoopSize> dejaVuX2_{};
     std::array<float, kLoopSize> dejaVuX3_{};
 

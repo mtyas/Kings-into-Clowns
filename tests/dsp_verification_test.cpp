@@ -4,6 +4,9 @@
 #include <iostream>
 #include <cmath>
 #include <cassert>
+#include <cstring>
+#include <memory>
+#include <new>
 
 namespace {
 
@@ -328,6 +331,97 @@ int main() {
                       << " st: " << hz << " Hz (expected " << expected << ")" << std::endl;
             if (!ok) return 1;
         }
+    }
+
+    // Sustain pedal: a released key keeps sounding while the pedal is down and stops when it lifts
+    {
+        auto params = makeDefaultTestParams();
+        params.voiceCtx.ringsBypass = true;
+        params.voiceCtx.cloudsBypass = true;
+        for (auto& e : params.voiceCtx.envs) { e.sustain = 1.0f; e.release = 0.02f; }
+
+        auto levelAfterRelease = [&](bool pedal, bool liftPedal) {
+            engine.reset();
+            auto send = [&](const juce::MidiMessage& m) {
+                midiBuf.clear();
+                midiBuf.addEvent(m, 0);
+                engine.renderBlock(audioBuf, midiBuf, params, fifo);
+                midiBuf.clear();
+            };
+            if (pedal) send(juce::MidiMessage::controllerEvent(1, 64, 127));
+            send(juce::MidiMessage::noteOn(1, 60, 0.9f));
+            for (int b = 0; b < 10; ++b) engine.renderBlock(audioBuf, midiBuf, params, fifo);
+            send(juce::MidiMessage::noteOff(1, 60));
+            if (liftPedal) send(juce::MidiMessage::controllerEvent(1, 64, 0));
+            float rms = 0.0f;
+            for (int b = 0; b < 60; ++b) engine.renderBlock(audioBuf, midiBuf, params, fifo);
+            verifyBufferFiniteAndActive(audioBuf, rms);
+            return rms;
+        };
+        const float without = levelAfterRelease(false, false);
+        const float held = levelAfterRelease(true, false);
+        const float lifted = levelAfterRelease(true, true);
+        const bool ok = held > 0.005f && without < held * 0.05f && lifted < held * 0.05f;
+        std::cout << (ok ? "[PASS] " : "[FAIL] ") << "Sustain pedal: no pedal " << without << ", held " << held
+                  << ", lifted " << lifted << std::endl;
+        if (!ok) return 1;
+    }
+
+    // A note started while the pitch wheel is already bent begins at the bent pitch
+    {
+        auto params = makeDefaultTestParams();
+        params.voiceCtx.ringsBypass = true;
+        params.voiceCtx.cloudsBypass = true;
+        auto render = [&](bool bendFirst) {
+            // Fresh engine each time, so both renders start from the same random state
+            auto fresh = std::make_unique<ric::dsp::SynthEngine>();
+            fresh->prepare(48000.0, 512);
+            midiBuf.clear();
+            const auto bend = juce::MidiMessage::pitchWheel(1, 16383);
+            const auto note = juce::MidiMessage::noteOn(1, 60, 0.9f);
+            midiBuf.addEvent(bendFirst ? bend : note, 0);
+            midiBuf.addEvent(bendFirst ? note : bend, 0);
+            fresh->renderBlock(audioBuf, midiBuf, params, fifo);
+            juce::AudioBuffer<float> copy;
+            copy.makeCopyOf(audioBuf);
+            return copy;
+        };
+        const auto a = render(true), b = render(false);
+        float diff = 0.0f;
+        for (int i = 0; i < a.getNumSamples(); ++i) diff = std::max(diff, std::abs(a.getSample(0, i) - b.getSample(0, i)));
+        const bool ok = diff < 1.0e-5f;
+        std::cout << (ok ? "[PASS] " : "[FAIL] ") << "Pitch bend held before note-on applies to the new note (diff " << diff << ")" << std::endl;
+        if (!ok) return 1;
+    }
+
+    // Two freshly prepared instances render exactly the same audio: bounces are repeatable, and
+    // nothing in the signal path reads uninitialised memory
+    for (int cloudMode = 0; cloudMode < 4; ++cloudMode) {
+        auto params = makeDefaultTestParams();
+        params.clouds.mode = cloudMode;
+        auto render = [&](int fill) {
+            const auto size = sizeof(ric::dsp::SynthEngine);
+            auto* memory = ::operator new(size);
+            std::memset(memory, fill, size);
+            auto* fresh = new (memory) ric::dsp::SynthEngine();
+            fresh->prepare(48000.0, 512);
+            juce::AudioBuffer<float> out(2, 512 * 40);
+            for (int b = 0; b < 40; ++b) {
+                midiBuf.clear();
+                if (b % 10 == 0) midiBuf.addEvent(juce::MidiMessage::noteOn(1, 48 + b, 0.9f), 17);
+                fresh->renderBlock(audioBuf, midiBuf, params, fifo);
+                for (int c = 0; c < 2; ++c) out.copyFrom(c, b * 512, audioBuf, c, 0, 512);
+            }
+            fresh->~SynthEngine();
+            ::operator delete(memory);
+            return out;
+        };
+        const auto a = render(0), b = render(0xBC);
+        float diff = 0.0f;
+        for (int i = 0; i < a.getNumSamples(); ++i) diff = std::max(diff, std::abs(a.getSample(0, i) - b.getSample(0, i)));
+        const bool ok = diff == 0.0f;
+        std::cout << (ok ? "[PASS] " : "[FAIL] ") << "Repeatable render, cloud mode " << cloudMode << " (diff " << diff << ")" << std::endl;
+        if (!ok) return 1;
     }
 
     std::cout << "=== ALL DSP VERIFICATION TESTS PASSED ===" << std::endl;

@@ -13,12 +13,13 @@
 7. [III · the sky — clouds & space](#iii--the-sky--clouds--space)
 8. [The tides — modulation](#the-tides--modulation)
 9. [The Loom](#the-loom)
-10. [Dials, gestures and menus](#dials-gestures-and-menus)
-11. [The library — patches](#the-library--patches)
-12. [MIDI, MPE and CLAP](#midi-mpe-and-clap)
-13. [Using it as an effect](#using-it-as-an-effect)
-14. [Recipes](#recipes)
-15. [Troubleshooting](#troubleshooting)
+10. [The Workshop](#the-workshop)
+11. [Dials, gestures and menus](#dials-gestures-and-menus)
+12. [The library — patches](#the-library--patches)
+13. [MIDI, MPE and CLAP](#midi-mpe-and-clap)
+14. [Using it as an effect](#using-it-as-an-effect)
+15. [Recipes](#recipes)
+16. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -69,6 +70,8 @@ its dials grey out and the signal passes around it.
 | **‹  patch name  ›** | Previous / next patch. Click the name (or its line of verse) to open **the library**. |
 | **Voices** | *One voice* (monophonic, legato), *Four*, *Eight* or *Sixteen voices*. |
 | **↶ ↷** | Undo / redo. Each gesture is one step. |
+| **A B** | Keeps two versions of the sound to compare. Click to switch, right-click to copy the one you hear to the other. B starts as a copy of A. MIDI assignments stay as they are, undo starts afresh after a switch, and only the version you hear is saved with the project. |
+| **Workshop** | Swaps the journey canvas for [the Workshop](#the-workshop): longer memory, your own sounds, the Loom's pattern, morphing and tunings. |
 | **Learn** | MIDI learn: turn it on, touch a dial, move a controller. |
 | **ⓘ** | About and credits. |
 | **Output light & Out** | Output meter, and the final level (−24 to +6 dB). |
@@ -101,6 +104,7 @@ ago* at the right, dissolving as it ages, reflected in still water. The dashed g
 stereo position. A violet haze shows the reverb. When frozen, frost settles over it.
 *Drag* across the sky: left/right sets **Position** (how far back the grains listen),
 up/down sets grain **Size**.
+*Drop* a sound file on the sky, or on its dials, and the clouds hold that sound instead.
 
 Motes of light carry the sound from the breath through the body into the sky — the more energy,
 the more motes. When the Loom plays, shooting stars cross the breath.
@@ -196,7 +200,8 @@ turning right dense and scattered ones.
 | **Width** | How wide the cloud spreads in stereo. |
 
 **Freeze** stops the memory from recording: the last seconds are held, and the grains keep
-playing inside them. In the looping delay, Freeze holds the loop itself.
+playing inside them. In the looping delay, Freeze holds the loop itself. A frozen memory is saved
+with your project.
 
 ---
 
@@ -291,6 +296,46 @@ held, it plays its own short notes around middle C. Its melody is also a modulat
 
 ---
 
+## The Workshop
+
+![The Workshop](images/workshop.png)
+
+Press **Workshop** in the header. Everything here can be left alone: a patch sounds the same until
+you change something.
+
+**The clouds' memory**
+
+| Control | What it does |
+|---|---|
+| **Load a sound…** | Puts an audio file (WAV, AIFF, FLAC, Ogg Vorbis or MP3, the first 32 seconds) into the memory and freezes it. *Position* then runs from its end to its beginning. The sound is saved inside your project, so the file isn't needed again. Turn **Freeze** off to let it go. |
+| **3 – 32 Seconds** | How far back the clouds remember. |
+| **Free Pitch … Pentatonic** | Which intervals the clouds' pitch may take, in semitones from the original. |
+| **Tempo lock** + division | In the granular modes every grid step starts a grain, or up to six with *Density* away from the centre. The delays become whole steps, and *Size* gives the looping delay loops of 1, 2, 4 or 8 steps. |
+| **Reverse** | How many grains, or loop passes, play backwards. The pitch shifter ignores it. |
+| **Scatter** | Each grain gets its own pitch, up to an octave away. |
+
+**The Loom's pattern** — all sixteen steps. Drag a step up or down to choose its note; click its foot
+to choose a strum (dot), a cloud grain (ring) or a rest (dash). Steps you drew turn gold and stay as they are
+while the others keep changing; double-click one to give it back to chance. **Keep all** holds the
+pattern of the moment, **Free all** lets it go. The first menu chooses the scale. **MIDI out** sends the
+Loom's notes to your host, and the tile beside it holds the last bars it played: drag it onto a track.
+
+**Between patches** — click a corner of the pad and keep the current dials there; do the same with
+other sounds in the other corners. Turn **Morph** on and drag between them. While it is on, the pad
+moves every dial, whatever the dials show. The models, switches and *Out* stay as they are. Corners are
+saved with the project and with patches you keep. *Morph X* and *Morph Y* can be automated.
+
+**Tuning & waves**
+
+| Control | What it does |
+|---|---|
+| **Tuning** | Load a Scala scale (`.scl`) and keyboard map (`.kbm`), or choose a built-in scale. If an MTS-ESP master is running, its tuning is used instead. |
+| **Wavetable** | Your own waves for the *Wavetable Matrix* voice. Files of 2048-sample cycles are read as such, up to 64 of them; *Harmonics* moves through them. |
+| **Own strings** + String 2 – 4 | Tunes the strings of the two sympathetic models yourself, in semitones above the note. |
+| **Bend**, **MPE bend** | Pitch bend ranges in semitones: for channel 1, and for single notes on the other channels. They belong to your project, not to patches. |
+
+---
+
 ## Dials, gestures and menus
 
 | Gesture | Effect |
@@ -317,6 +362,7 @@ the search field finds words in names, categories *and* lines of verse.
 
 - **Init** starts from a blank page: a plain mallet strike on one string, a light cloud, every
   tide disconnected. It is not in the patch list; ‹ › from Init go to the first / last patch.
+- **The star** beside a patch marks it as a favourite; **Favourites** on the left shows only those.
 - **Click** a patch to hear it, **double-click** (or press Enter) to choose it and close.
 
 ![Init](images/init.png)
@@ -325,7 +371,8 @@ the search field finds words in names, categories *and* lines of verse.
 - **Import / Export** share `.kicpreset` files (older `.ricpreset` files load too).
 
 Your patches live in your user application-data folder under `mtyas/KingsIntoClowns/Presets`.
-A patch stores every dial, every switch and every tide connection.
+A patch stores every dial, every switch and every tide connection, and also the Loom steps you drew, the
+morph corners and your wavetable. A loaded sound and the tuning belong to the project.
 
 ---
 
@@ -334,7 +381,9 @@ A patch stores every dial, every switch and every tide connection.
 - **MIDI learn**: press *Learn*, touch a dial, move a controller. Or right-click a dial →
   *Learn MIDI CC*. Learned CCs are shown under the dial's name and saved with the session.
 - **CC 1 / CC 74** brighten the voice (timbre), **channel / poly aftertouch** brightens the body.
-- **Pitch bend**: ±2 semitones on channel 1, ±12 on other channels (MPE).
+- **Pitch bend**: ±2 semitones on channel 1, ±12 on other channels (MPE). Change both in [the Workshop](#the-workshop).
+- **Separate outputs**: besides the main mix, hosts can switch on *Voices & Bodies* (everything before
+  the clouds) and *Clouds* (the clouds and their reverb alone).
 - In **CLAP** hosts (Bitwig, REAPER, …) the twenty modulatable dials accept *polyphonic
   modulation* per note, and note expressions for tuning, brightness and pressure are supported.
 

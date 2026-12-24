@@ -38,6 +38,10 @@ It can also be an effect: feed your track's audio in and let it excite the reson
   drag across the sky to travel through time.
 - **CLAP extras** — per-note polyphonic modulation and note expressions (tuning, brightness,
   pressure); MPE pitch bend and pressure over MIDI.
+- **The Workshop** — a cloud memory of up to 32 seconds that is saved with your project, your own
+  sounds dropped into the sky, tempo-locked and reversed grains, a drawable Loom with scales and
+  MIDI out, a morph pad between four patches, Scala and MTS-ESP tunings, your own wavetables and
+  string tunings, and separate outputs.
 - **Patches with poems** — every patch carries a line of verse; a searchable library,
   import / export, MIDI learn, undo / redo, resizable window.
 
@@ -102,6 +106,8 @@ and the `.vst3` to `C:\Program Files\Common Files\VST3`, then rescan in your DAW
 ```bash
 cmake --build build --config Release --target kings_into_clowns_test
 build/Release/kings_into_clowns_test          # DSP verification suite
+cmake --build build --config Release --target kings_workshop_test
+build/Release/kings_workshop_test             # cloud memory, Loom, morph pad, tunings, saving
 ```
 
 Optional developer tools (enable with `-DRIC_BUILD_UI_SNAPSHOT=ON` / `-DRIC_BUILD_HOST_SMOKE=ON`):

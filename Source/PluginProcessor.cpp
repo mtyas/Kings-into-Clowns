@@ -5,12 +5,18 @@
 KingsIntoClownsProcessor::KingsIntoClownsProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Audio Input (FX Exciter)", juce::AudioChannelSet::stereo(), true)
-                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                         .withOutput("Voices & Bodies", juce::AudioChannelSet::stereo(), false)
+                         .withOutput("Clouds", juce::AudioChannelSet::stereo(), false)),
       apvts_(*this, &undoManager_, "KingsIntoClownsState", createParameterLayout()) {
     bindClapPolyCallbacks();
     cacheRawParameters();
     midiLearn_.bindParameterList(getParameters());
     presetManager_ = std::make_unique<ric::core::PresetManager>(apvts_, synthEngine_.getModMatrix(), undoManager_);
+    presetManager_->saveExtras = [this](juce::XmlElement& xml) { savePatchExtras(xml); };
+    presetManager_->loadExtras = [this](const juce::XmlElement* xml) { loadPatchExtras(xml); };
+    synthEngine_.setTuning(&tuning_);
+    loomNotes_.ensureSize(4096);
     presetManager_->loadPreset(0);
     undoManager_.clearUndoHistory();
 }
@@ -158,6 +164,34 @@ juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::cr
         juce::ParameterID{ ID::masterGain, 1 }, "Master Gain",
         juce::NormalisableRange<float>(-24.0f, 6.0f, 0.01f), 0.0f));
 
+    // Added in 0.78
+    const auto addFloat = [&layout](const char* id, const char* name, float lo, float hi, float step, float def) {
+        layout.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ id, 1 }, name, juce::NormalisableRange<float>(lo, hi, step), def));
+    };
+    const auto addChoice = [&layout](const char* id, const char* name, const juce::StringArray& names, int def) {
+        layout.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ id, 1 }, name, names, def));
+    };
+    const auto addBool = [&layout](const char* id, const char* name) {
+        layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ id, 1 }, name, false));
+    };
+    addChoice(ID::cloudsMemory, "Cloud Memory", kCloudMemoryNames, 0);
+    addBool(ID::cloudsSync, "Cloud Tempo Lock");
+    addChoice(ID::cloudsDivision, "Cloud Division", kLfoDivisionNames, 8);
+    addFloat(ID::cloudsReverse, "Cloud Reverse", 0.0f, 1.0f, 0.001f, 0.0f);
+    addFloat(ID::cloudsScatter, "Cloud Pitch Scatter", 0.0f, 1.0f, 0.001f, 0.0f);
+    addChoice(ID::cloudsSnap, "Cloud Pitch Snap", kCloudSnapNames, 0);
+    addChoice(ID::loomScale, "Loom Scale", kLoomScaleNames, 0);
+    addBool(ID::loomMidiOut, "Loom MIDI Out");
+    addBool(ID::ownChord, "Own String Tuning");
+    addFloat(ID::chord2, "String 2 Tuning", -24.0f, 24.0f, 0.01f, 7.0f);
+    addFloat(ID::chord3, "String 3 Tuning", -24.0f, 24.0f, 0.01f, 12.0f);
+    addFloat(ID::chord4, "String 4 Tuning", -24.0f, 24.0f, 0.01f, 19.0f);
+    addBool(ID::morphOn, "Morph Pad");
+    addFloat(ID::morphX, "Morph X", 0.0f, 1.0f, 0.0f, 0.5f);
+    addFloat(ID::morphY, "Morph Y", 0.0f, 1.0f, 0.0f, 0.5f);
+    layout.push_back(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ ID::bendRange, 1 }, "Pitch Bend Range", 1, 48, 2));
+    layout.push_back(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ ID::mpeBendRange, 1 }, "MPE Bend Range", 1, 96, 12));
+
     return { layout.begin(), layout.end() };
 }
 
@@ -180,20 +214,117 @@ void KingsIntoClownsProcessor::cacheRawParameters() {
         rawParams_[i] = apvts_.getRawParameterValue(kIds[i]);
         jassert(rawParams_[i] != nullptr);
     }
+    // The morph pad blends dials only: no choices or switches, and not the final level or the pad itself
+    std::vector<juce::RangedAudioParameter*> blended;
+    for (const auto* id : kIds) {
+        auto* p = apvts_.getParameter(id);
+        const juce::String name(id);
+        const bool dial = dynamic_cast<juce::AudioParameterFloat*>(p) != nullptr || dynamic_cast<ric::core::ClapPolyParameter*>(p) != nullptr;
+        blended.push_back(dial && name != ric::params::ID::masterGain && !name.startsWith("morph_") ? p : nullptr);
+    }
+    morph_.attach(std::move(blended));
 }
 
 void KingsIntoClownsProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    const auto sound = prepared_ ? getHeldSound() : heldSound_;
     synthEngine_.prepare(sampleRate, samplesPerBlock);
+    prepared_ = true;
+    preparedRate_ = sampleRate;
+    if (sound != nullptr) setCloudSound(sound);
 }
 
 void KingsIntoClownsProcessor::releaseResources() {
-    synthEngine_.reset();
+    // Stopping must not empty a frozen memory
+    if (const auto sound = getHeldSound()) {
+        synthEngine_.reset();
+        setCloudSound(sound);
+    } else {
+        synthEngine_.reset();
+    }
+}
+
+//==============================================================================
+std::shared_ptr<ric::dsp::CloudSound> KingsIntoClownsProcessor::getHeldSound() const {
+    const juce::ScopedLock lock(soundLock_);
+    if (rawParams_[static_cast<size_t>(Raw::cloudsFreeze)]->load() < 0.5f) return {};
+    if (heldSound_ != nullptr && !soundReleased_.load()) return heldSound_;
+    if (!prepared_) return {};
+    auto sound = synthEngine_.getClouds().copyMemory();
+    if (sound == nullptr) return {};
+    for (const float v : sound->left) if (std::abs(v) > 1.0e-5f) return sound;
+    for (const float v : sound->right) if (std::abs(v) > 1.0e-5f) return sound;
+    return {}; // nothing but silence
+}
+
+void KingsIntoClownsProcessor::setCloudSound(std::shared_ptr<ric::dsp::CloudSound> sound) {
+    const juce::ScopedLock lock(soundLock_);
+    heldSound_ = sound;
+    soundReleased_.store(false);
+    soundName_ = sound != nullptr ? sound->name : juce::String();
+    if (sound != nullptr && prepared_)
+        synthEngine_.getClouds().load(ric::dsp::CloudsWrapper::makeImage(*sound, preparedRate_));
+}
+
+juce::String KingsIntoClownsProcessor::loadCloudSound(const juce::File& file) {
+    auto sound = ric::dsp::CloudSound::fromFile(file, ric::dsp::CloudsWrapper::kMaxSeconds);
+    if (sound == nullptr) return "The clouds can't read " + file.getFileName() + ". WAV, AIFF, FLAC, Ogg Vorbis and MP3 files work.";
+    if (auto* freeze = apvts_.getParameter(ric::params::ID::cloudsFreeze)) freeze->setValueNotifyingHost(1.0f);
+    setCloudSound(sound);
+    projectChanged();
+    return {};
+}
+
+juce::String KingsIntoClownsProcessor::getCloudSoundName() const {
+    const juce::ScopedLock lock(soundLock_);
+    return heldSound_ != nullptr && !soundReleased_.load() && rawParams_[static_cast<size_t>(Raw::cloudsFreeze)]->load() > 0.5f ? soundName_ : juce::String();
+}
+
+void KingsIntoClownsProcessor::setWavetable(std::unique_ptr<ric::dsp::UserWavetable> table) {
+    wavetableName_ = table != nullptr ? table->getName() : juce::String();
+    wavetableText_ = table != nullptr ? table->toText() : juce::String();
+    wavetable_.publish(std::move(table));
+}
+
+juce::String KingsIntoClownsProcessor::loadWavetable(const juce::File& file) {
+    auto table = ric::dsp::UserWavetable::fromFile(file);
+    if (table == nullptr) return file.getFileName() + " isn't an audio file with a wave in it.";
+    setWavetable(std::move(table));
+    if (auto* engine = apvts_.getParameter(ric::params::ID::oscEngine)) engine->setValueNotifyingHost(engine->convertTo0to1(5.0f));
+    projectChanged();
+    return {};
+}
+
+void KingsIntoClownsProcessor::clearWavetable() {
+    setWavetable(nullptr);
+    projectChanged();
+}
+
+// What belongs to a patch besides its parameters and routing
+void KingsIntoClownsProcessor::savePatchExtras(juce::XmlElement& xml) const {
+    if (synthEngine_.getLoomPattern().hasKeptSteps()) xml.createNewChildElement("Loom")->setAttribute("steps", synthEngine_.getLoomPattern().toText());
+    if (wavetableText_.isNotEmpty()) xml.createNewChildElement("Wavetable")->addTextElement(wavetableText_);
+    morph_.saveTo(xml);
+}
+
+void KingsIntoClownsProcessor::loadPatchExtras(const juce::XmlElement* xml) {
+    const auto* loom = xml != nullptr ? xml->getChildByName("Loom") : nullptr;
+    if (loom != nullptr) synthEngine_.getLoomPattern().fromText(loom->getStringAttribute("steps"));
+    else if (synthEngine_.getLoomPattern().hasKeptSteps()) synthEngine_.getLoomPattern().reset(true);
+    const auto* table = xml != nullptr ? xml->getChildByName("Wavetable") : nullptr;
+    const auto text = table != nullptr ? table->getAllSubText().trim() : juce::String();
+    if (text != wavetableText_) setWavetable(ric::dsp::UserWavetable::fromText(text));
+    morph_.loadFrom(xml);
 }
 
 bool KingsIntoClownsProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     const auto outSet = layouts.getMainOutputChannelSet();
     if (outSet != juce::AudioChannelSet::stereo())
         return false;
+
+    for (int bus = 1; bus < layouts.outputBuses.size(); ++bus) {
+        const auto& set = layouts.outputBuses.getReference(bus);
+        if (!set.isDisabled() && set != juce::AudioChannelSet::stereo()) return false;
+    }
 
     const auto inSet = layouts.getMainInputChannelSet();
     return inSet.isDisabled()
@@ -270,6 +401,19 @@ ric::dsp::EngineParameters KingsIntoClownsProcessor::gatherEngineParameters() co
     ep.clouds.stereoSpread = raw(Raw::cloudsSpread);
     ep.clouds.dryWet       = base[static_cast<size_t>(Dest::CloudsDryWet)];
 
+    const auto pick = [](float value, size_t size) { return std::min(static_cast<size_t>(std::max(0.0f, value)), size - 1); };
+    ep.clouds.memorySeconds = ric::params::kCloudMemorySeconds[pick(raw(Raw::cloudsMemory), 4)];
+    ep.clouds.reverse       = raw(Raw::cloudsReverse);
+    ep.clouds.scatter       = raw(Raw::cloudsScatter);
+    ep.clouds.snap          = static_cast<int>(raw(Raw::cloudsSnap));
+    ep.cloudSync            = raw(Raw::cloudsSync) > 0.5f;
+    ep.cloudBeats           = static_cast<double>(beatsFor(raw(Raw::cloudsDivision)));
+    ep.bendRange            = raw(Raw::bendRange);
+    ep.mpeBendRange         = raw(Raw::mpeBendRange);
+    vc.ownChord             = raw(Raw::ownChord) > 0.5f;
+    vc.chord                = { raw(Raw::chord2), raw(Raw::chord3), raw(Raw::chord4) };
+    ep.marbles.scale        = static_cast<int>(raw(Raw::loomScale));
+
     ep.marbles.enabled       = raw(Raw::marblesEnable) > 0.5f;
     ep.marbles.tempoSync     = raw(Raw::marblesTempoSync) > 0.5f;
     ep.marbles.divisionIndex = static_cast<int>(raw(Raw::marblesDivision));
@@ -299,10 +443,12 @@ void KingsIntoClownsProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     // Host transport: tempo for the loom & synced LFOs, song position to lock LFO phase to the bar
     double hostBpm = 120.0;
     double hostPpq = 0.0;
+    double beatsPerBar = 4.0;
     bool hostPlaying = false;
     if (auto* ph = getPlayHead()) {
         if (auto pos = ph->getPosition()) {
             if (auto bpmOpt = pos->getBpm(); bpmOpt && *bpmOpt > 20.0) hostBpm = *bpmOpt;
+            if (auto sig = pos->getTimeSignature(); sig && sig->numerator > 0 && sig->denominator > 0) beatsPerBar = 4.0 * sig->numerator / sig->denominator;
             if (auto ppqOpt = pos->getPpqPosition()) {
                 hostPpq = *ppqOpt;
                 hostPlaying = pos->getIsPlaying();
@@ -323,12 +469,37 @@ void KingsIntoClownsProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         midiMessages.addEvent(juce::MidiMessage::noteOff(1, auditionNote, 0.0f), std::max(0, buffer.getNumSamples() - 1));
     }
 
+    tuning_.update();
+    wavetable_.update();
+    // Once unfrozen, new sound replaces what was loaded
+    if (rawParams_[static_cast<size_t>(Raw::cloudsFreeze)]->load() < 0.5f) soundReleased_.store(true);
+    morphing_ = morph_.update(rawParams_[static_cast<size_t>(Raw::morphOn)]->load() > 0.5f,
+                              rawParams_[static_cast<size_t>(Raw::morphX)]->load(), rawParams_[static_cast<size_t>(Raw::morphY)]->load(),
+                              1.0f - std::exp(-static_cast<float>(buffer.getNumSamples()) / static_cast<float>(0.03 * std::max(8000.0, getSampleRate()))));
     auto engineParams = gatherEngineParameters();
+    engineParams.voiceCtx.wavetable = wavetable_.get();
+    engineParams.voiceCtx.tuning = &tuning_;
+    loomNotes_.clear();
+    engineParams.loomNotes = &loomNotes_;
     engineParams.hostBpm = hostBpm;
     engineParams.hostPpqAtBlockStart = hostPpq;
     engineParams.hostPlaying = hostPlaying;
     engineParams.marbles.hostBpm = hostBpm;
+
+    // Separate outputs, when the host has switched them on
+    const auto aux = [&](int bus) -> std::array<float*, 2> {
+        if (getBusCount(false) <= bus || !getBus(false, bus)->isEnabled()) return {};
+        auto part = getBusBuffer(buffer, false, bus);
+        if (part.getNumChannels() < 2) return {};
+        return { part.getWritePointer(0), part.getWritePointer(1) };
+    };
+    engineParams.bodyOut = aux(1);
+    engineParams.cloudOut = aux(2);
     synthEngine_.renderBlock(buffer, midiMessages, engineParams, visualFifo_, &midiLearn_);
+
+    captureTransport(loomNotes_, buffer.getNumSamples(), hostBpm, beatsPerBar, hostPlaying, hostPpq);
+    midiMessages.clear();
+    if (raw(Raw::loomMidiOut) > 0.5f) midiMessages.addEvents(loomNotes_, 0, -1, 0);
 }
 
 bool KingsIntoClownsProcessor::voiceInfoGet(clap_voice_info* info) {
@@ -434,8 +605,28 @@ void KingsIntoClownsProcessor::setSavedEditorWidth(int width) {
     apvts_.state.setProperty("uiWidth", width, nullptr);
 }
 
+namespace {
+// The mod matrix and MIDI map are saved next to the parameters. They must not stay in the parameter tree
+// after loading, or the next save would contain the old copy as well as the current one.
+void removeSavedExtras(juce::ValueTree& state) {
+    for (int i = state.getNumChildren(); --i >= 0;) {
+        const auto child = state.getChild(i);
+        for (const auto* name : { "ModMatrix", "MidiLearnMappings", "Loom", "Morph", "Wavetable", "CloudSound" })
+            if (child.hasType(name)) { state.removeChild(i, nullptr); break; }
+    }
+}
+
+// Projects saved by earlier versions can hold several copies; the last one is the newest.
+const juce::XmlElement* newestChild(const juce::XmlElement& xml, const char* name) {
+    const juce::XmlElement* newest = nullptr;
+    for (auto* child : xml.getChildWithTagNameIterator(name)) newest = child;
+    return newest;
+}
+} // namespace
+
 void KingsIntoClownsProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts_.copyState();
+    removeSavedExtras(state);
     state.setProperty("presetIndex", presetManager_ ? presetManager_->getCurrentIndex() : 0, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
 
@@ -447,22 +638,62 @@ void KingsIntoClownsProcessor::getStateInformation(juce::MemoryBlock& destData) 
         xml->addChildElement(midiXml.release());
     }
 
+    savePatchExtras(*xml);
+    if (const auto text = tuning_.toText(); text.isNotEmpty()) xml->setAttribute("tuning", text);
+
+    // A frozen memory is part of the project. Packing it takes a moment, so an unchanged one is packed only once
+    if (const auto sound = getHeldSound()) {
+        const juce::ScopedLock lock(soundLock_);
+        const auto version = synthEngine_.getClouds().getMemoryVersion();
+        if (savedSound_.isEmpty() || version != savedVersion_ || sound->name != savedName_ || (heldSound_ != nullptr && heldSound_ != savedSource_.lock())) {
+            savedSound_ = sound->toFlac().toBase64Encoding();
+            savedVersion_ = version;
+            savedSource_ = heldSound_;
+            savedName_ = sound->name;
+        }
+        auto* node = xml->createNewChildElement("CloudSound");
+        node->setAttribute("name", sound->name);
+        node->addTextElement(savedSound_);
+    }
+
     copyXmlToBinary(*xml, destData);
 }
 
 void KingsIntoClownsProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
     if (xmlState != nullptr && xmlState->hasTagName(apvts_.state.getType())) {
-        if (auto* modXml = xmlState->getChildByName("ModMatrix")) {
+        if (auto* modXml = newestChild(*xmlState, "ModMatrix")) {
             if (presetManager_) presetManager_->loadModMatrixFromXml(modXml);
         }
-        if (auto* midiXml = xmlState->getChildByName("MidiLearnMappings")) {
+        if (auto* midiXml = newestChild(*xmlState, "MidiLearnMappings")) {
             midiLearn_.loadFromXml(midiXml);
         }
         auto vt = juce::ValueTree::fromXml(*xmlState);
+        removeSavedExtras(vt);
+        vt.removeProperty("tuning", nullptr);
+        // Projects from earlier versions don't mention newer parameters: those get their defaults
+        for (auto* p : getParameters()) {
+            if (auto* param = dynamic_cast<juce::RangedAudioParameter*>(p); param != nullptr && !vt.getChildWithProperty("id", param->paramID).isValid()) {
+                juce::ValueTree child("PARAM");
+                child.setProperty("id", param->paramID, nullptr);
+                child.setProperty("value", param->convertFrom0to1(param->getDefaultValue()), nullptr);
+                vt.appendChild(child, nullptr);
+            }
+        }
         apvts_.replaceState(vt);
         if (presetManager_)
             presetManager_->setCurrentIndexSilently(static_cast<int>(vt.getProperty("presetIndex", 0)));
+
+        loadPatchExtras(xmlState.get());
+        tuning_.fromText(xmlState->getStringAttribute("tuning"));
+        std::shared_ptr<ric::dsp::CloudSound> sound;
+        if (const auto* node = xmlState->getChildByName("CloudSound")) {
+            juce::MemoryBlock data;
+            if (data.fromBase64Encoding(node->getAllSubText().trim()))
+                sound = ric::dsp::CloudSound::fromFlac(data, node->getStringAttribute("name"), ric::dsp::CloudsWrapper::kMaxSeconds);
+        }
+        setCloudSound(sound);
+        abCompare_.projectLoaded();
     }
 }
 

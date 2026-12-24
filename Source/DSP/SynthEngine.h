@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "SynthVoice.h"
 #include "Wrappers/CloudsWrapper.h"
 #include "Wrappers/MarblesWrapper.h"
@@ -27,6 +28,12 @@ struct EngineParameters {
     double hostPpqAtBlockStart = 0.0; // quarter notes since song start
     bool hostPlaying = false;
     float masterGainLinear = 1.0f;
+    float bendRange = 2.0f, mpeBendRange = 12.0f;
+    bool cloudSync = false;
+    double cloudBeats = 0.5;          // grid step in quarter notes
+    juce::MidiBuffer* loomNotes = nullptr; // receives what the loom plays
+    // Separate outputs, or null: the voices and bodies before the clouds, and the clouds alone
+    std::array<float*, 2> bodyOut{}, cloudOut{};
 };
 
 class SynthEngine {
@@ -59,6 +66,11 @@ public:
 
     ric::mod::ModMatrix& getModMatrix() noexcept { return modMatrix_; }
     const ric::mod::ModMatrix& getModMatrix() const noexcept { return modMatrix_; }
+    CloudsWrapper& getClouds() noexcept { return clouds_; }
+    const CloudsWrapper& getClouds() const noexcept { return clouds_; }
+    LoomPattern& getLoomPattern() noexcept { return marbles_.getPattern(); }
+    const LoomPattern& getLoomPattern() const noexcept { return marbles_.getPattern(); }
+    void setTuning(const NoteTuning* tuning) noexcept { tuning_ = tuning; }
 
 private:
     SynthVoice* findVoiceToAllocate(int midiNote, int16_t channel, int maxAllowedVoices, bool& outIsLegato) noexcept;
@@ -68,6 +80,22 @@ private:
                                 const EngineParameters& params,
                                 ric::core::LockFreeVisualFifo& visualFifo) noexcept;
     void captureScopes(const float* exciter, const float* outL, const float* outR, size_t n) noexcept;
+
+    // Last controller values per MIDI channel, so a note started while the wheel is held (or a
+    // reused voice) begins with its own channel's expression instead of the previous note's.
+    struct ChannelState {
+        float bendSemis = 0.0f;
+        float pressure = 0.0f;
+        float timbre = 0.0f;
+        bool sustainPedal = false;
+    };
+    std::array<ChannelState, 16> channels_{};
+    ChannelState& channelState(int16_t ch) noexcept { return channels_[static_cast<size_t>(std::clamp<int>(ch, 0, 15))]; }
+    bool isSustained(int16_t ch) const noexcept {
+        // Channel 1 doubles as the MPE master channel, so its pedal holds every note
+        return channels_[0].sustainPedal || channels_[static_cast<size_t>(std::clamp<int>(ch, 0, 15))].sustainPedal;
+    }
+    void handleSustainPedal(int16_t channel, bool down) noexcept;
 
     double sampleRate_ = 48000.0;
     int currentMaxPolyphony_ = 8;
@@ -96,6 +124,13 @@ private:
     ric::mod::ModMatrix modMatrix_;
 
     std::vector<TerminatedNoteEvent> terminatedNotes_;
+
+    void playLoomNote(int note, float velocity, int position, const EngineParameters& params) noexcept;
+    void endLoomNotes(int position, int numSamples, const EngineParameters& params, bool all) noexcept;
+    struct LoomNote { int note = -1; int samplesLeft = 0; };
+    std::array<LoomNote, 16> loomNotes_{};
+    double freeGrid_ = 0.0; // the clouds' grid while the host is stopped
+    const NoteTuning* tuning_ = nullptr;
 };
 
 } // namespace ric::dsp

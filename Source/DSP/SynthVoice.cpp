@@ -16,6 +16,7 @@ void SynthVoice::prepare(double sampleRate, int voiceIndex) noexcept {
 void SynthVoice::reset() noexcept {
     isActive_ = false;
     gateOpen_ = false;
+    pedalHeld_ = false;
     droneFxActive_ = false;
     midiNote_ = 60;
     channel_ = 0;
@@ -133,9 +134,11 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
     // The loom's melody can move the voice, the body, both, or neither
     const bool loomToVoice = ctx.loomPitchTarget == 1 || ctx.loomPitchTarget == 2;
     const bool loomToBody  = ctx.loomPitchTarget == 1 || ctx.loomPitchTarget == 3;
-    const float baseNote = static_cast<float>(midiNote_) + mpePitchBendSemis_ + noteExprTuningSemis_;
-    effectiveNote_ = baseNote + oscTuneSemis + (loomToVoice ? generativePitchSemis_ : 0.0f);
-    const float ringsPitchNote = baseNote + ringsTuneSemis + (loomToBody ? generativePitchSemis_ : 0.0f);
+    const auto pitchOf = [&](float note) { return ctx.tuning != nullptr && ctx.tuning->isActive() ? ctx.tuning->getPitch(note) : note; };
+    const float bend = mpePitchBendSemis_ + noteExprTuningSemis_;
+    const float note = static_cast<float>(midiNote_);
+    effectiveNote_ = pitchOf(note + (loomToVoice ? generativePitchSemis_ : 0.0f)) + bend + oscTuneSemis;
+    const float ringsPitchNote = pitchOf(note + (loomToBody ? generativePitchSemis_ : 0.0f)) + bend + ringsTuneSemis;
 
     // 5. Render Voice & Exciter Stage (Plaits + Sub/Braids Layer, coupled naturally to ENV 1)
     float plaitsMain[kSubBlockSize]{};
@@ -148,6 +151,7 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
         PlaitsPatch pPatch{};
         pPatch.engine    = ctx.oscEngine;
         pPatch.note      = effectiveNote_;
+        pPatch.wavetable = ctx.wavetable;
         pPatch.harmonics = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscHarmonics)], 0.0f, 1.0f);
         pPatch.timbre    = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscTimbre)] + mpeTimbre_ * 0.35f, 0.0f, 1.0f);
         pPatch.morph     = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscMorph)], 0.0f, 1.0f);
@@ -187,6 +191,8 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
         RingsPatch rPatch{};
         rPatch.model           = ctx.ringsModel;
         rPatch.polyphony       = ctx.ringsPoly;
+        rPatch.ownChord        = ctx.ownChord;
+        rPatch.chord           = ctx.chord;
         rPatch.frequency       = ringsPitchNote;
         rPatch.structure       = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsStructure)],  0.0f, 0.995f);
         rPatch.brightness      = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsBrightness)] + mpePressure_ * 0.35f, 0.0f, 1.0f);

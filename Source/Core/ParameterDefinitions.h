@@ -88,6 +88,28 @@ namespace ID {
     // Global Voice & Master
     inline constexpr const char* polyphonyMode    = "polyphony_mode";    // 0=Mono, 1=4v, 2=8v, 3=16v
     inline constexpr const char* masterGain       = "master_gain";       // -24..+6 dB
+
+    // Added in 0.78, always after the ones above so hosts keep their automation
+    inline constexpr const char* cloudsMemory     = "clouds_memory";     // how far back the clouds remember
+    inline constexpr const char* cloudsSync       = "clouds_sync";       // grains and loops follow the host's grid
+    inline constexpr const char* cloudsDivision   = "clouds_division";
+    inline constexpr const char* cloudsReverse    = "clouds_reverse";    // share of grains that play backwards
+    inline constexpr const char* cloudsScatter    = "clouds_scatter";    // random pitch per grain
+    inline constexpr const char* cloudsSnap       = "clouds_snap";       // which intervals the cloud's pitch may take
+    inline constexpr const char* loomScale        = "loom_scale";
+    inline constexpr const char* loomMidiOut      = "loom_midi_out";
+    inline constexpr const char* ownChord         = "body_own_chord";    // sympathetic strings follow the three below
+    inline constexpr const char* chord2           = "body_string_2";
+    inline constexpr const char* chord3           = "body_string_3";
+    inline constexpr const char* chord4           = "body_string_4";
+    inline constexpr const char* morphOn          = "morph_on";
+    inline constexpr const char* morphX           = "morph_x";
+    inline constexpr const char* morphY           = "morph_y";
+    inline constexpr const char* bendRange        = "bend_range";        // semitones
+    inline constexpr const char* mpeBendRange     = "mpe_bend_range";    // semitones, channels 2-16
+
+    // How the player is set up, not part of a patch
+    inline bool isSetup(const juce::String& id) { return id == bendRange || id == mpeBendRange || id == loomMidiOut; }
 }
 
 inline const juce::StringArray kInputSourceNames {
@@ -168,6 +190,15 @@ inline const juce::StringArray kMarblesDivisionNames {
     "1/16 Note",
     "1/16 Triplet",
     "1/32 Note"
+};
+
+inline const juce::StringArray kCloudMemoryNames { "3 Seconds", "8 Seconds", "16 Seconds", "32 Seconds" };
+inline constexpr std::array<float, 4> kCloudMemorySeconds { 3.2f, 8.0f, 16.0f, 32.0f };
+
+inline const juce::StringArray kCloudSnapNames { "Free Pitch", "Semitones", "Octaves", "Octaves & Fifths", "Major", "Minor", "Pentatonic" };
+
+inline const juce::StringArray kLoomScaleNames {
+    "Loom Scale", "Major", "Minor", "Dorian", "Harmonic Minor", "Major Pentatonic", "Minor Pentatonic", "Whole Tone", "Chromatic"
 };
 
 inline const juce::StringArray kPolyphonyModeNames {

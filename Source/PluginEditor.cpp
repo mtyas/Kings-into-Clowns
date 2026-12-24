@@ -7,6 +7,7 @@
 #include "UI/AboutOverlay.h"
 #include "UI/Widgets.h"
 #include "UI/KnobRoles.h"
+#include "UI/WorkshopPanel.h"
 #include <array>
 #include <optional>
 #include <vector>
@@ -18,12 +19,14 @@ using APVTS = juce::AudioProcessorValueTreeState;
 //==============================================================================
 class MainView : public juce::Component,
                  public juce::DragAndDropContainer,
+                 public juce::FileDragAndDropTarget,
                  private juce::Timer {
 public:
     explicit MainView(KingsIntoClownsProcessor& p)
         : processor_(p),
           canvas_(p.getAPVTS()),
           tides_(p.getAPVTS(), p.getSynthEngine().getModMatrix(), p.getMidiLearnManager()),
+          workshop_(p),
           presetBrowser_(p.getPresetManager(), [this]() { onPresetChanged(); }) {
         auto& apvts = processor_.getAPVTS();
         using namespace ric::params;
@@ -44,6 +47,7 @@ public:
         undoBtn_.onClick = [this]() { processor_.getUndoManager().undo(); };
         redoBtn_.onClick = [this]() { processor_.getUndoManager().redo(); };
         addAndMakeVisible(undoBtn_);
+        addAndMakeVisible(abBtn_);
         addAndMakeVisible(redoBtn_);
 
         learnBtn_.setClickingTogglesState(true);
@@ -55,6 +59,12 @@ public:
         };
         addAndMakeVisible(learnBtn_);
 
+        workshopBtn_.setClickingTogglesState(true);
+        workshopBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kGold);
+        workshopBtn_.setTooltip("The clouds' memory, the loom's pattern, the morph pad, tunings and wavetables");
+        workshopBtn_.onClick = [this]() { workshop_.setVisible(workshopBtn_.getToggleState()); canvas_.setVisible(!workshopBtn_.getToggleState()); };
+        addAndMakeVisible(workshopBtn_);
+
         aboutBtn_.onClick = [this]() { aboutOverlay_.setVisible(true); aboutOverlay_.toFront(true); aboutOverlay_.grabKeyboardFocus(); };
         addAndMakeVisible(aboutBtn_);
 
@@ -63,6 +73,8 @@ public:
         // ---- Canvas ---------------------------------------------------------
         canvas_.onStrum = [this](int note, float vel) { processor_.triggerManualStrum(note, vel); };
         addAndMakeVisible(canvas_);
+        addChildComponent(workshop_);
+        for (auto* k : workshop_.getKnobs()) allKnobs_.push_back(k);
 
         // ---- I. The breath ---------------------------------------------------
         setupPower(exciterPower_, ID::exciterBypass, exciterPowerAttach_);
@@ -212,7 +224,9 @@ public:
         presetTitle_.setBounds(466, 8, 348, 50);
         nextPresetBtn_.setBounds(818, 18, 30, 30);
 
-        polyphonyCombo_.setBounds(902, 19, 120, 28);
+        workshopBtn_.setBounds(356, 20, 70, 26);
+        polyphonyCombo_.setBounds(864, 19, 114, 28);
+        abBtn_.setBounds(984, 20, 40, 26);
         undoBtn_.setBounds(1030, 19, 28, 28);
         redoBtn_.setBounds(1060, 19, 28, 28);
         learnBtn_.setBounds(1096, 20, 62, 26);
@@ -220,6 +234,7 @@ public:
         masterKnob_->setBounds(1214, 4, 52, 60);
 
         canvas_.setBounds(canvasBounds());
+        workshop_.setBounds(canvasBounds());
         const auto s1 = stageBounds(0), s2 = stageBounds(1), s3 = stageBounds(2);
         canvas_.setZoneSplits(static_cast<float>((s1.getRight() + s2.getX()) / 2 - canvasBounds().getX()),
                               static_cast<float>((s2.getRight() + s3.getX()) / 2 - canvasBounds().getX()));
@@ -257,7 +272,33 @@ public:
         aboutOverlay_.setBounds(getLocalBounds());
     }
 
+    // A sound file dropped on the sky, or on the clouds' dials, fills the clouds' memory
+    bool isInterestedInFileDrag(const juce::StringArray& files) override {
+        return files.size() == 1 && juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac;ogg;mp3");
+    }
+    void fileDragMove(const juce::StringArray&, int x, int y) override {
+        const bool over = skyBounds().contains(x, y);
+        if (over != soundOverSky_) { soundOverSky_ = over; repaint(); }
+    }
+    void fileDragExit(const juce::StringArray&) override { soundOverSky_ = false; repaint(); }
+    void filesDropped(const juce::StringArray& files, int x, int y) override {
+        soundOverSky_ = false;
+        repaint();
+        if (skyBounds().contains(x, y)) workshop_.showError(processor_.loadCloudSound(juce::File(files[0])));
+    }
+    void paintOverChildren(juce::Graphics& g) override {
+        if (!soundOverSky_) return;
+        const auto r = skyBounds().toFloat().reduced(2.0f);
+        g.setColour(Palette::kPearl.withAlpha(0.12f));
+        g.fillRoundedRectangle(r, 16.0f);
+        g.setColour(Palette::kPearl);
+        g.drawRoundedRectangle(r, 16.0f, 1.6f);
+        g.setFont(Fonts::serif(20.0f, true));
+        g.drawText("let the clouds hold this sound", r.withHeight(252.0f), juce::Justification::centred);
+    }
+
 private:
+    static juce::Rectangle<int> skyBounds() { return stageBounds(2).withTop(70); }
     static juce::Rectangle<int> canvasBounds() { return { 16, 70, 1248, 252 }; }
     static juce::Rectangle<int> tidesBounds() { return { 16, 606, 1248, 182 }; }
 
@@ -379,7 +420,9 @@ private:
             meterL_ *= 0.86f;
             meterR_ *= 0.86f;
         }
-        canvas_.advance(snapshot_, dt);
+        canvas_.soundName = processor_.getCloudSoundName();
+        if (canvas_.isVisible()) canvas_.advance(snapshot_, dt);
+        workshop_.advance(snapshot_);
         repaint(1196, 14, 16, 38);
 
         applyKnobRoles();
@@ -421,12 +464,16 @@ private:
     juce::ComboBox polyphonyCombo_;
     std::unique_ptr<APVTS::ComboBoxAttachment> polyphonyAttach_;
     IconButton undoBtn_{ IconButton::Icon::Undo, "Undo" };
+    ABButton abBtn_{ processor_.getABCompare() };
     IconButton redoBtn_{ IconButton::Icon::Redo, "Redo" };
     juce::TextButton learnBtn_{ "Learn" };
     IconButton aboutBtn_{ IconButton::Icon::Info, "About" };
     PoeticKnob* masterKnob_ = nullptr;
 
     JourneyCanvas canvas_;
+    WorkshopPanel workshop_;
+    juce::TextButton workshopBtn_{ "Workshop" };
+    bool soundOverSky_ = false;
 
     StagePowerButton exciterPower_{ Palette::kEmber };
     std::unique_ptr<APVTS::ButtonAttachment> exciterPowerAttach_;

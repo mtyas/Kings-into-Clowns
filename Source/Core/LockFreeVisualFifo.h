@@ -54,6 +54,7 @@ struct VisualSnapshot {
     uint8_t activeGrains = 0;
     std::array<GrainVisualPoint, kMaxVisualGrains> grains{};
     std::array<float, kMemoryBins> cloudsMemory{}; // [0] = newest
+    float cloudsSeconds = 3.2f;    // how much time the memory shows
 
     // Generative Loom
     bool loomEnabled = false;
