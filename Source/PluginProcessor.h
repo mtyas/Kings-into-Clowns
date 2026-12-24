@@ -11,6 +11,7 @@
 #include "Core/MidiCapture.h"
 #include "Core/Handoff.h"
 #include "Tuning/NoteTuning.h"
+#include "UI/ABCompare.h"
 #include "DSP/SynthEngine.h"
 #include <array>
 #include <vector>
@@ -81,6 +82,7 @@ public:
     // Accessors for Editor UI
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
     juce::UndoManager& getUndoManager() noexcept { return undoManager_; }
+    ABCompare& getABCompare() noexcept { return abCompare_; }
     ric::core::MidiLearnManager& getMidiLearnManager() noexcept { return midiLearn_; }
     ric::core::PresetManager& getPresetManager() noexcept { return *presetManager_; }
     ric::core::LockFreeVisualFifo& getVisualFifo() noexcept { return visualFifo_; }
@@ -143,6 +145,7 @@ private:
     ric::dsp::SynthEngine synthEngine_;
     ric::core::LockFreeVisualFifo visualFifo_;
     ric::core::MidiLearnManager midiLearn_;
+    ABCompare abCompare_{ *this, { "MidiLearnMappings" } };
     std::unique_ptr<ric::core::PresetManager> presetManager_;
 
     std::array<std::atomic<float>*, static_cast<size_t>(Raw::Count)> rawParams_{};

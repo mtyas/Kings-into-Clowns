@@ -693,6 +693,7 @@ void KingsIntoClownsProcessor::setStateInformation(const void* data, int sizeInB
                 sound = ric::dsp::CloudSound::fromFlac(data, node->getStringAttribute("name"), ric::dsp::CloudsWrapper::kMaxSeconds);
         }
         setCloudSound(sound);
+        abCompare_.projectLoaded();
     }
 }
 

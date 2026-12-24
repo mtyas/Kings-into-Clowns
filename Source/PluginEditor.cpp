@@ -47,6 +47,7 @@ public:
         undoBtn_.onClick = [this]() { processor_.getUndoManager().undo(); };
         redoBtn_.onClick = [this]() { processor_.getUndoManager().redo(); };
         addAndMakeVisible(undoBtn_);
+        addAndMakeVisible(abBtn_);
         addAndMakeVisible(redoBtn_);
 
         learnBtn_.setClickingTogglesState(true);
@@ -224,7 +225,8 @@ public:
         nextPresetBtn_.setBounds(818, 18, 30, 30);
 
         workshopBtn_.setBounds(356, 20, 70, 26);
-        polyphonyCombo_.setBounds(902, 19, 120, 28);
+        polyphonyCombo_.setBounds(864, 19, 114, 28);
+        abBtn_.setBounds(984, 20, 40, 26);
         undoBtn_.setBounds(1030, 19, 28, 28);
         redoBtn_.setBounds(1060, 19, 28, 28);
         learnBtn_.setBounds(1096, 20, 62, 26);
@@ -462,6 +464,7 @@ private:
     juce::ComboBox polyphonyCombo_;
     std::unique_ptr<APVTS::ComboBoxAttachment> polyphonyAttach_;
     IconButton undoBtn_{ IconButton::Icon::Undo, "Undo" };
+    ABButton abBtn_{ processor_.getABCompare() };
     IconButton redoBtn_{ IconButton::Icon::Redo, "Redo" };
     juce::TextButton learnBtn_{ "Learn" };
     IconButton aboutBtn_{ IconButton::Icon::Info, "About" };

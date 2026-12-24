@@ -70,6 +70,7 @@ its dials grey out and the signal passes around it.
 | **‹  patch name  ›** | Previous / next patch. Click the name (or its line of verse) to open **the library**. |
 | **Voices** | *One voice* (monophonic, legato), *Four*, *Eight* or *Sixteen voices*. |
 | **↶ ↷** | Undo / redo. Each gesture is one step. |
+| **A B** | Keeps two versions of the sound to compare. Click to switch, right-click to copy the one you hear to the other. B starts as a copy of A. MIDI assignments stay as they are, undo starts afresh after a switch, and only the version you hear is saved with the project. |
 | **Workshop** | Swaps the journey canvas for [the Workshop](#the-workshop): longer memory, your own sounds, the Loom's pattern, morphing and tunings. |
 | **Learn** | MIDI learn: turn it on, touch a dial, move a controller. |
 | **ⓘ** | About and credits. |

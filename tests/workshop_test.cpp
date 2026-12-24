@@ -2,6 +2,7 @@
 // separate outputs and what is saved with a project.   kings_workshop_test [folder for screenshots]
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "ABCompareTest.h"
 #include <iostream>
 
 namespace {
@@ -508,13 +509,14 @@ void screenshots(const juce::File& folder) {
     find(*editor)->onClick();
     save("workshop.png");
 }
+void compare() { check(testABCompare<KingsIntoClownsProcessor>() == 0, "A and B are two separate versions of the sound"); }
 } // namespace
 
 int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI init;
     const std::vector<std::pair<const char*, void (*)()>> all {
         { "memory", cloudMemory }, { "grains", grains }, { "tempo", tempoLock }, { "loom", loom }, { "morph", morph }, { "voices", voices },
-        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }
+        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "compare", compare }
     };
     const juce::String only(argc > 1 ? argv[1] : "");
     if (only == "--screenshots" && argc > 2) { screenshots(juce::File(argv[2])); return 0; }
