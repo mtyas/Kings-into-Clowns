@@ -59,21 +59,21 @@ jobs:
 
       - name: Build plugins
         shell: bash
-        run: cmake --build build --config Release --parallel 4 --target ${{ matrix.targets }}
+        run: .github/scripts/run.sh cmake --build build --config Release --parallel 4 --target ${{ matrix.targets }}
 
       - name: DSP tests
         shell: bash
         run: |
-          cmake --build build --config Release --parallel 4 --target kings_into_clowns_test
+          .github/scripts/run.sh cmake --build build --config Release --parallel 4 --target kings_into_clowns_test
           test_exe=$(find build -type f \( -name kings_into_clowns_test -o -name kings_into_clowns_test.exe \) | head -n 1)
-          "$test_exe"
+          .github/scripts/run.sh "$test_exe"
 
       - name: Workshop tests
         shell: bash
         run: |
-          cmake --build build --config Release --parallel 4 --target kings_workshop_test
+          .github/scripts/run.sh cmake --build build --config Release --parallel 4 --target kings_workshop_test
           test_exe=$(find build -type f \( -name kings_workshop_test -o -name kings_workshop_test.exe \) | head -n 1)
-          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a "$test_exe"; else "$test_exe"; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then .github/scripts/run.sh xvfb-run -a "$test_exe"; else .github/scripts/run.sh "$test_exe"; fi
 
       - name: Sign for local use (macOS)
         if: runner.os == 'macOS'

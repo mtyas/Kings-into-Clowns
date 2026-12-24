@@ -178,6 +178,11 @@ add_executable(kings_workshop_test tests/workshop_test.cpp)
 target_include_directories(kings_workshop_test PRIVATE $<TARGET_PROPERTY:KingsIntoClowns,INCLUDE_DIRECTORIES>)
 target_compile_definitions(kings_workshop_test PRIVATE $<TARGET_PROPERTY:KingsIntoClowns,COMPILE_DEFINITIONS>)
 target_link_libraries(kings_workshop_test PRIVATE KingsIntoClowns)
+# Windows gives a program 1 MB of stack, macOS and Linux 8 MB. The tests keep whole plugins there
+if(MSVC)
+    target_link_options(kings_into_clowns_test PRIVATE /STACK:8388608)
+    target_link_options(kings_workshop_test PRIVATE /STACK:8388608)
+endif()
 
 # Dev tool: off-screen editor snapshots (cmake -DRIC_BUILD_UI_SNAPSHOT=ON)
 option(RIC_BUILD_UI_SNAPSHOT "Build the off-screen UI snapshot tool" OFF)
