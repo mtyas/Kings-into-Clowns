@@ -1,6 +1,8 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "FactoryPresets.h"
+#include "ParameterDefinitions.h"
+#include <functional>
 #include "../DSP/Modulation/ModMatrix.h"
 #include <vector>
 
@@ -84,6 +86,10 @@ public:
         return nullptr;
     }
 
+    // The parts of a patch kept outside the parameters. loadExtras gets nullptr for patches that have none
+    std::function<void(juce::XmlElement&)> saveExtras;
+    std::function<void(const juce::XmlElement*)> loadExtras;
+
     static constexpr int kInitIndex = -1;
 
     // The blank Init patch: plain settings, no modulation
@@ -91,6 +97,7 @@ public:
         currentIndex_ = kInitIndex;
         applyValues(initPreset_);
         modMatrix_.clearAll();
+        if (loadExtras) loadExtras(nullptr);
     }
 
     bool isInit() const noexcept { return currentIndex_ == kInitIndex; }
@@ -106,9 +113,11 @@ public:
                 if (auto* modXml = xml->getChildByName("ModMatrix")) {
                     loadModMatrixFromXml(modXml);
                 }
+                if (loadExtras) loadExtras(xml.get());
             }
         } else {
             modMatrix_.initDefaultPoeticRouting();
+            if (loadExtras) loadExtras(nullptr);
         }
     }
 
@@ -117,7 +126,7 @@ private:
         undoManager_.beginNewTransaction("Load Preset: " + preset.name);
 
         for (const auto& [paramId, val] : preset.values) {
-            if (auto* param = apvts_.getParameter(paramId)) {
+            if (auto* param = ric::params::ID::isSetup(paramId) ? nullptr : apvts_.getParameter(paramId)) {
                 param->setValueNotifyingHost(param->convertTo0to1(val));
             }
         }
@@ -126,7 +135,7 @@ private:
         // falls back to its default, so presets always sound the same.
         for (auto* p : apvts_.processor.getParameters()) {
             if (auto* withId = dynamic_cast<juce::RangedAudioParameter*>(p)) {
-                if (preset.values.find(withId->paramID) == preset.values.end())
+                if (!ric::params::ID::isSetup(withId->paramID) && preset.values.find(withId->paramID) == preset.values.end())
                     withId->setValueNotifyingHost(withId->getDefaultValue());
             }
         }
@@ -184,6 +193,7 @@ public:
 
         auto* modXml = root.createNewChildElement("ModMatrix");
         saveModMatrixToXml(modXml);
+        if (saveExtras) saveExtras(root);
 
         return root.writeTo(file);
     }

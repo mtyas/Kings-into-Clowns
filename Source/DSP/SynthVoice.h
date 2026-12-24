@@ -6,6 +6,7 @@
 #include "Modulation/EnvGenerator.h"
 #include "Modulation/PolyLFO.h"
 #include "Modulation/ModMatrix.h"
+#include "../Tuning/NoteTuning.h"
 #include <array>
 #include <cstdint>
 
@@ -34,6 +35,10 @@ struct VoiceContextParams {
     std::array<float, 3> lfoBeats{ 1.0f, 1.0f, 1.0f };   // cycle length in quarter notes when synced
     int loomPitchTarget = 1;                             // 0 rhythm only, 1 voice & body, 2 voice, 3 body
     std::array<ADSRParams, 3> envs{};
+    bool ownChord = false;                               // the body's strings follow `chord` (semitones)
+    std::array<float, 3> chord{ 7.0f, 12.0f, 19.0f };
+    const UserWavetable* wavetable = nullptr;
+    const NoteTuning* tuning = nullptr;
 
     std::array<float, ric::mod::ModMatrix::kNumDests> baseDestParams{};
 };

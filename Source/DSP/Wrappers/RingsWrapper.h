@@ -16,6 +16,8 @@ struct RingsPatch {
     float damping = 0.7f;     // [0..1] Decay time (T60)
     float position = 0.35f;   // [0..1] Excitation pickup/strike point
     float internalExciter = 0.5f; // [0..1] Internal Pluck/Mallet/Bow burst level
+    bool ownChord = false;        // tune the sympathetic strings to these intervals instead of the built-in chords
+    std::array<float, 3> chord{ 7.0f, 12.0f, 19.0f };
 };
 
 // Mutable Instruments Rings Physical Modeling Resonator
@@ -125,7 +127,7 @@ public:
                 processModalResonator(f0, structVal, brightVal, dampVal, posVal, subBlockExcitation, outOdd, outEven, size);
                 break;
             case 1: // II. Sympathetic Strings (Coupled Bridge Network)
-                processSympatheticStrings(f0, structVal, brightVal, dampVal, posVal, patch.polyphony, false, subBlockExcitation, outOdd, outEven, size);
+                processSympatheticStrings(f0, structVal, brightVal, dampVal, posVal, patch.polyphony, false, patch.ownChord ? patch.chord.data() : nullptr, subBlockExcitation, outOdd, outEven, size);
                 break;
             case 2: // III. Inharmonic / Nonlinear Dispersion String
                 processInharmonicStrings(f0, structVal, brightVal, dampVal, posVal, patch.polyphony, subBlockExcitation, outOdd, outEven, size);
@@ -134,7 +136,7 @@ public:
                 processFmResonator(f0, structVal, brightVal, dampVal, posVal, subBlockExcitation, outOdd, outEven, size);
                 break;
             case 4: // V. Sympathetic Quantized Chords (Easter-Egg Chords + Strings)
-                processSympatheticStrings(f0, structVal, brightVal, dampVal, posVal, 4, true, subBlockExcitation, outOdd, outEven, size);
+                processSympatheticStrings(f0, structVal, brightVal, dampVal, posVal, 4, true, patch.ownChord ? patch.chord.data() : nullptr, subBlockExcitation, outOdd, outEven, size);
                 break;
             case 5: // VI. String & Western Cavern Reverb
             default:
@@ -206,7 +208,7 @@ private:
 
     // II & V. Sympathetic Strings: 4 coupled waveguide strings sharing a resonant bridge
     void processSympatheticStrings(float f0, float structure, float brightness, float damping, float position,
-                                   int polySelect, bool quantizedChords,
+                                   int polySelect, bool quantizedChords, const float* ownChord,
                                    const float* in, float* outOdd, float* outEven, size_t size) noexcept {
         // Rings sympathetic interval tables (semitones)
         static constexpr float kSympatheticIntervals[9][4] = {
@@ -233,7 +235,8 @@ private:
         const float lpCoeff = 0.08f + brightness * 0.88f;
 
         for (size_t s = 0; s < numStrings; ++s) {
-            const float semi = stmlib::Crossfade(kSympatheticIntervals[idxA][s], kSympatheticIntervals[idxA + 1][s], frac);
+            const float semi = ownChord != nullptr ? (s == 0 ? 0.0f : ownChord[s - 1])
+                                                   : stmlib::Crossfade(kSympatheticIntervals[idxA][s], kSympatheticIntervals[idxA + 1][s], frac);
             const float fs = std::clamp(f0 * stmlib::SemitonesToRatio(semi), 0.0004f, 0.45f);
             delays[s] = std::clamp((1.0f / fs) - 0.5f, 4.0f, static_cast<float>(kStringDelaySize - 8));
             // Per-period feedback gain for target T60

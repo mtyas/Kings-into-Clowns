@@ -32,6 +32,8 @@ void SynthEngine::reset() noexcept {
     marbles_.reset();
     terminatedNotes_.clear();
     noteCounter_ = 0;
+    loomNotes_.fill({});
+    freeGrid_ = 0.0;
     channels_.fill({});
     scopeExciterRing_.fill(0.0f);
     scopeLeftRing_.fill(0.0f);
@@ -98,6 +100,7 @@ SynthVoice* SynthEngine::findVoiceToAllocate(int midiNote, int16_t channel, int 
 }
 
 SynthVoice* SynthEngine::handleNoteOn(int midiNote, float velocity, int16_t channel, int32_t clapNoteId) noexcept {
+    if (tuning_ != nullptr && !tuning_->isNoteUsed(midiNote)) return nullptr; // the scale leaves this key out
     bool isLegato = false;
     SynthVoice* v = findVoiceToAllocate(midiNote, channel, currentMaxPolyphony_, isLegato);
     if (!v) return nullptr;
@@ -220,6 +223,31 @@ void SynthEngine::handleClapNoteExpression(int32_t noteId, int16_t channel, int1
     }
 }
 
+void SynthEngine::playLoomNote(int note, float velocity, int position, const EngineParameters& params) noexcept {
+    if (params.loomNotes == nullptr || note < 0 || note > 127) return;
+    // Each note lasts half a step
+    const float rate = params.marbles.tempoSync ? MarblesWrapper::divisionToHz(params.marbles.hostBpm, params.marbles.divisionIndex) : params.marbles.rateHz;
+    const int length = std::max(1, static_cast<int>(sampleRate_ * 0.5 / std::max(0.1f, rate)));
+    LoomNote* slot = nullptr;
+    for (auto& n : loomNotes_) {
+        if (n.note == note) { params.loomNotes->addEvent(juce::MidiMessage::noteOff(1, note), position); slot = &n; break; }
+        if (n.note < 0 && slot == nullptr) slot = &n;
+    }
+    if (slot == nullptr) return;
+    *slot = { note, length };
+    params.loomNotes->addEvent(juce::MidiMessage::noteOn(1, note, velocity), position);
+}
+
+void SynthEngine::endLoomNotes(int position, int numSamples, const EngineParameters& params, bool all) noexcept {
+    for (auto& n : loomNotes_) {
+        if (n.note < 0) continue;
+        n.samplesLeft -= numSamples;
+        if (n.samplesLeft > 0 && !all) continue;
+        if (params.loomNotes != nullptr) params.loomNotes->addEvent(juce::MidiMessage::noteOff(1, n.note), position);
+        n.note = -1;
+    }
+}
+
 void SynthEngine::renderBlock(juce::AudioBuffer<float>& buffer,
                               const juce::MidiBuffer& midiMessages,
                               const EngineParameters& params,
@@ -284,7 +312,7 @@ void SynthEngine::renderBlock(juce::AudioBuffer<float>& buffer,
                 handleController(ch, msg.getControllerNumber(), normVal);
             } else if (msg.isPitchWheel()) {
                 const float normBend = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
-                const float bendRange = (ch > 0) ? 12.0f : 2.0f;
+                const float bendRange = (ch > 0) ? params.mpeBendRange : params.bendRange;
                 handlePitchWheel(ch, normBend * bendRange);
             }
             ++midiIterator;
@@ -331,13 +359,16 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
     frameTrigT3_ = frameTrigT3_ || mState.trigT3;
 
     if (params.marbles.enabled && (mState.trigT1 || mState.trigT3)) {
-        const float pitchOffset = MarblesWrapper::quantizeToScaleSemitones(mState.cvX1, params.marbles.spread * 16.0f);
+        const float pitchOffset = MarblesWrapper::quantizeToScaleSemitones(mState.cvX1, params.marbles.spread * 16.0f, params.marbles.scale);
+        const int melody = params.voiceCtx.loomPitchTarget == 0 ? 0 : static_cast<int>(std::lround(pitchOffset));
+        const float strum = 0.55f + 0.35f * std::abs(mState.cvX2);
         bool triggeredAny = false;
         const size_t limit = static_cast<size_t>(std::clamp(params.maxPolyphony, 1, static_cast<int>(kMaxVoices)));
 
         for (size_t i = 0; i < limit; ++i) {
             if (voices_[i].isActive() && voices_[i].isGateOpen()) {
-                voices_[i].triggerGenerativeStrum(pitchOffset, 0.55f + 0.35f * std::abs(mState.cvX2));
+                voices_[i].triggerGenerativeStrum(pitchOffset, strum);
+                playLoomNote(voices_[i].getMidiNote() + melody, strum, startSample, params);
                 triggeredAny = true;
             }
         }
@@ -348,11 +379,14 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
             if (auto* v = handleNoteOn(kLoomNote, 0.65f + 0.25f * std::abs(mState.cvX2), 0, -1))
                 v->setGenerativePitch(pitchOffset);
             handleNoteOff(kLoomNote, 0.0f, 0, -1);
+            playLoomNote(kLoomNote + melody, 0.65f + 0.25f * std::abs(mState.cvX2), startSample, params);
         }
         if (mState.trigT3) {
             clouds_.triggerGrainSeed();
         }
     }
+
+    endLoomNotes(startSample, numSamples, params, !params.marbles.enabled);
 
     // 2. Render all active polyphonic voices
     float dryBusL[kSubBlockSize]{};
@@ -429,11 +463,21 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
     cPatch.reverb   = std::clamp(liveFinalDests[static_cast<size_t>(Dest::CloudsReverb)],   0.0f, 1.0f);
     cPatch.dryWet   = std::clamp(liveFinalDests[static_cast<size_t>(Dest::CloudsDryWet)],   0.0f, 1.0f);
 
+    // The clouds' grid: the host's song position, or a clock of its own while the host is stopped
+    cPatch.sync = params.cloudSync;
+    const double stepsPerSample = beatsPerSecond / sampleRate_ / std::max(0.01, params.cloudBeats);
+    if (params.hostPlaying) freeGrid_ = (params.hostPpqAtBlockStart + static_cast<double>(startSample) / sampleRate_ * beatsPerSecond) / std::max(0.01, params.cloudBeats);
+    cPatch.gridPosition = freeGrid_;
+    cPatch.gridPerSample = stepsPerSample;
+    freeGrid_ += stepsPerSample * numSamples;
+
     float cloudsOutL[kSubBlockSize]{};
     float cloudsOutR[kSubBlockSize]{};
+    float wetL[kSubBlockSize]{};
+    float wetR[kSubBlockSize]{};
 
     if (!params.voiceCtx.cloudsBypass) {
-        clouds_.processSubBlock(cPatch, cloudsSendL, cloudsSendR, cloudsOutL, cloudsOutR, n);
+        clouds_.processSubBlock(cPatch, cloudsSendL, cloudsSendR, cloudsOutL, cloudsOutR, n, wetL, wetR);
     }
 
     // 5. Master Output Summing & Soft Limiter
@@ -441,6 +485,19 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
     for (size_t i = 0; i < n; ++i) {
         outL[i] = stmlib::SoftClip((dryBusL[i] + cloudsOutL[i]) * masterGain);
         outR[i] = stmlib::SoftClip((dryBusR[i] + cloudsOutR[i]) * masterGain);
+    }
+
+    if (params.bodyOut[0] != nullptr) {
+        for (size_t i = 0; i < n; ++i) {
+            params.bodyOut[0][static_cast<size_t>(startSample) + i] = stmlib::SoftClip((dryBusL[i] + cloudsSendL[i]) * masterGain);
+            params.bodyOut[1][static_cast<size_t>(startSample) + i] = stmlib::SoftClip((dryBusR[i] + cloudsSendR[i]) * masterGain);
+        }
+    }
+    if (params.cloudOut[0] != nullptr) {
+        for (size_t i = 0; i < n; ++i) {
+            params.cloudOut[0][static_cast<size_t>(startSample) + i] = stmlib::SoftClip(wetL[i] * masterGain);
+            params.cloudOut[1][static_cast<size_t>(startSample) + i] = stmlib::SoftClip(wetR[i] * masterGain);
+        }
     }
 
     // 6. Visual telemetry: capture scopes every sub-block, publish a frame ~60 times per second
@@ -494,7 +551,7 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
     snap.loomTrigT1 = frameTrigT1_;
     snap.loomTrigT3 = frameTrigT3_;
     frameTrigT1_ = frameTrigT3_ = false;
-    snap.loomStepsX1 = marbles_.getLoopX1();
+    for (int i = 0; i < LoomPattern::kSteps; ++i) snap.loomStepsX1[static_cast<size_t>(i)] = marbles_.getPattern().get(i).value;
     snap.loomX1 = mState.cvX1;
     snap.loomY = mState.cvY;
 

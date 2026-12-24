@@ -19,6 +19,7 @@ namespace ric::ui {
 class JourneyCanvas : public juce::Component {
 public:
     std::function<void(int midiNote, float velocity)> onStrum;
+    juce::String soundName; // of a file held in the clouds
 
     explicit JourneyCanvas(juce::AudioProcessorValueTreeState& apvts) : apvts_(apvts) {
         using namespace ric::params::ID;
@@ -437,10 +438,11 @@ private:
         g.setFont(Fonts::serif(11.5f, true));
         g.setColour(Palette::kFaint);
         g.drawText("now", juce::Rectangle<float>(skyLeft(), h - 22.0f, 80.0f, 14.0f), juce::Justification::centredLeft);
-        g.drawText("three seconds ago", juce::Rectangle<float>(skyRight() - 140.0f, h - 22.0f, 140.0f, 14.0f), juce::Justification::centredRight);
+        const int seconds = juce::roundToInt(snap_.cloudsSeconds);
+        g.drawText(snap_.cloudsSeconds < 1.5f ? juce::String("a moment ago") : seconds == 3 ? juce::String("three seconds ago") : juce::String(seconds) + " seconds ago", juce::Rectangle<float>(skyRight() - 140.0f, h - 22.0f, 140.0f, 14.0f), juce::Justification::centredRight);
 
         const juce::String caption = bypassed ? juce::String("the sky is clear")
-                                   : snap_.cloudsFrozen ? juce::String("frozen in time")
+                                   : snap_.cloudsFrozen ? (snap_.cloudsFrozen && soundName.isNotEmpty() ? soundName : juce::String("frozen in time"))
                                    : ric::params::kCloudsModeNames[std::clamp(paramInt(pCloudsMode_), 0, ric::params::kCloudsModeNames.size() - 1)];
         drawCaption(g, caption, { skyStart_, 0.0f, static_cast<float>(getWidth()) - skyStart_, static_cast<float>(getHeight()) });
     }

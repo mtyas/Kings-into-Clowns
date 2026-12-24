@@ -1,5 +1,6 @@
 #pragma once
 #include "../../Core/StmDspCore.h"
+#include "../UserWavetable.h"
 #include <array>
 #include <cmath>
 #include <algorithm>
@@ -14,6 +15,7 @@ struct PlaitsPatch {
     float morph = 0.5f;     // [0..1]
     float lpgColour = 0.5f; // [0..1]
     float lpgDecay = 0.5f;  // [0..1]
+    const UserWavetable* wavetable = nullptr; // replaces the built-in waves of the wavetable engine
 };
 
 // Multi-Engine Macro Oscillator & Vactrol Low-Pass Gate (Plaits DSP Architecture)
@@ -114,7 +116,8 @@ public:
                     renderHarmonicAdditive(f0, h, t, m, sigMain, sigAux);
                     break;
                 case 5: // VI. 2D Morphing Wavetable Bank
-                    renderWavetable(f0, h, t, m, sigMain, sigAux);
+                    if (patch.wavetable != nullptr) renderUserWavetable(*patch.wavetable, f0, h, t, m, sigMain, sigAux);
+                    else renderWavetable(f0, h, t, m, sigMain, sigAux);
                     break;
                 case 6: // VII. Solina Chord & Divide-Down String Ensemble
                     renderChordMachine(f0, h, t, m, sigMain, sigAux);
@@ -266,6 +269,24 @@ private:
         }
         main = stmlib::SoftLimit(sumMain * 0.65f);
         aux  = stmlib::SoftLimit(sumAux * 0.75f);
+    }
+
+    void renderUserWavetable(const UserWavetable& table, float f0, float h, float t, float m, float& main, float& aux) noexcept {
+        phase1_ += f0;
+        if (phase1_ >= 1.0f) phase1_ -= 1.0f;
+        phase2_ += f0 * 1.0029f; // the second voice, five cents up
+        if (phase2_ >= 1.0f) phase2_ -= 1.0f;
+        // Harmonics scans the table, Timbre bends the wave, Morph brings in a detuned second voice
+        const float bend = (t - 0.5f) * 0.9f;
+        const auto warp = [bend](float p) {
+            const float knee = std::clamp(0.5f + bend * 0.5f, 0.05f, 0.95f);
+            return p < knee ? 0.5f * p / knee : 0.5f + 0.5f * (p - knee) / (1.0f - knee);
+        };
+        const float bandwidth = f0 * (1.0f + 3.0f * std::abs(bend));
+        const float one = table.read(h, warp(phase1_), bandwidth);
+        const float two = m > 0.001f ? table.read(h, warp(phase2_), bandwidth) : 0.0f;
+        main = (one + two * m) / (1.0f + 0.6f * m);
+        aux = one;
     }
 
     void renderWavetable(float f0, float h, float t, float m, float& main, float& aux) noexcept {
