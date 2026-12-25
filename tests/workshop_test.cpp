@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "ABCompareTest.h"
+#include "UndoTest.h"
 #include <iostream>
 
 namespace {
@@ -510,13 +511,14 @@ void screenshots(const juce::File& folder) {
     save("workshop.png");
 }
 void compare() { check(testABCompare<KingsIntoClownsProcessor>() == 0, "A and B are two separate versions of the sound"); }
+void undo() { check(testUndoStraightAfterChange<KingsIntoClownsProcessor>() == 0, "undo takes back the change just made"); }
 } // namespace
 
 int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI init;
     const std::vector<std::pair<const char*, void (*)()>> all {
         { "memory", cloudMemory }, { "grains", grains }, { "tempo", tempoLock }, { "loom", loom }, { "morph", morph }, { "voices", voices },
-        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "compare", compare }
+        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "compare", compare }, { "undo", undo }
     };
     const juce::String only(argc > 1 ? argv[1] : "");
     if (only == "--screenshots" && argc > 2) { screenshots(juce::File(argv[2])); return 0; }

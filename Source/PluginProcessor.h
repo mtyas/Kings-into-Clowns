@@ -82,6 +82,8 @@ public:
     // Accessors for Editor UI
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
     juce::UndoManager& getUndoManager() noexcept { return undoManager_; }
+    /** Takes back the last change. Changes made with the controls are only recorded a moment later, so record them first */
+    bool undoLastChange() { apvts_.copyState(); return undoManager_.undo(); }
     ABCompare& getABCompare() noexcept { return abCompare_; }
     ric::core::MidiLearnManager& getMidiLearnManager() noexcept { return midiLearn_; }
     ric::core::PresetManager& getPresetManager() noexcept { return *presetManager_; }

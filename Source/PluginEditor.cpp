@@ -44,7 +44,7 @@ public:
         setupCombo(polyphonyCombo_, kVoiceWords, ID::polyphonyMode, polyphonyAttach_, Palette::kGold);
         polyphonyCombo_.setTooltip("How many notes may sound at once (one voice glides legato)");
 
-        undoBtn_.onClick = [this]() { processor_.getUndoManager().undo(); };
+        undoBtn_.onClick = [this]() { processor_.undoLastChange(); };
         redoBtn_.onClick = [this]() { processor_.getUndoManager().redo(); };
         addAndMakeVisible(undoBtn_);
         addAndMakeVisible(abBtn_);
