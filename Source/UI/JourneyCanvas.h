@@ -435,7 +435,7 @@ private:
         }
 
         // The time axis, in words
-        g.setFont(Fonts::serif(11.5f, true));
+        g.setFont(Fonts::serif(12.5f, true));
         g.setColour(Palette::kFaint);
         g.drawText("now", juce::Rectangle<float>(skyLeft(), h - 22.0f, 80.0f, 14.0f), juce::Justification::centredLeft);
         const int seconds = juce::roundToInt(snap_.cloudsSeconds);
@@ -555,7 +555,7 @@ private:
     }
 
     void drawCaption(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> zone) {
-        g.setFont(Fonts::caps(9.0f));
+        g.setFont(Fonts::caps(10.0f));
         g.setColour(Palette::kFaint);
         g.drawText(text.toUpperCase(), zone.removeFromBottom(26.0f).withTrimmedBottom(8.0f).reduced(16.0f, 0.0f),
                    juce::Justification::centred);

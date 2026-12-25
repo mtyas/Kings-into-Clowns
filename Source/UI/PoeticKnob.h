@@ -164,6 +164,47 @@ public:
         if (onTideDropped) onTideDropped(src);
     }
 
+    // The name below the dial: click it to type a value
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (!e.mods.isPopupMenu() && e.getDistanceFromDragStart() < 4 && !activeAssignSource_.has_value()
+            && !(midiLearn_ && midiLearn_->isLearnActive()) && e.y >= getHeight() - labelHeight())
+            startTyping();
+    }
+    void mouseEnter(const juce::MouseEvent&) override { hovered_ = true; repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { hovered_ = false; repaint(); }
+
+    void startTyping() {
+        auto* p = apvts_.getParameter(paramId_);
+        if (p == nullptr) return;
+        typing_ = std::make_unique<juce::TextEditor>();
+        typing_->setFont(Fonts::sans(12.5f));
+        typing_->setJustification(juce::Justification::centred);
+        typing_->setIndents(2, 0);
+        typing_->setBounds(getLocalBounds().removeFromBottom(labelHeight() + 1).withSizeKeepingCentre(std::min(getWidth(), 74), labelHeight() + 1));
+        typing_->setText(p->getCurrentValueAsText(), false);
+        typing_->onReturnKey = [this] { finishTyping(true); };
+        typing_->onFocusLost = [this] { finishTyping(true); };
+        typing_->onEscapeKey = [this] { finishTyping(false); };
+        addAndMakeVisible(*typing_);
+        repaint();
+        typing_->grabKeyboardFocus();
+        typing_->selectAll();
+    }
+
+    void finishTyping(bool keep) {
+        if (typing_ == nullptr) return;
+        const auto text = typing_->getText().trim();
+        std::shared_ptr<juce::TextEditor> old(std::move(typing_)); // it is still calling us
+        old->setVisible(false);
+        juce::MessageManager::callAsync([old] {});
+        if (auto* p = apvts_.getParameter(paramId_); keep && p != nullptr && text.containsAnyOf("0123456789") && text != p->getCurrentValueAsText()) {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost(p->getValueForText(text.replaceCharacter(',', '.')));
+            p->endChangeGesture();
+        }
+        repaint();
+    }
+
     std::function<void(ric::mod::Source)> onTideDropped;
     // Clicked: lets the tides panel show which sources move this dial
     std::function<void(ric::mod::Dest)> onFocused;
@@ -179,6 +220,7 @@ public:
     }
 
     void paint(juce::Graphics& g) override {
+        if (typing_ != nullptr) return;
         auto labelArea = getLocalBounds().removeFromBottom(labelHeight());
         const bool hovered = hovered_ || slider_.isMouseButtonDown() || isDraggingModDepth_;
 
@@ -189,7 +231,7 @@ public:
             if (!unused_) {
                 // name and depth together, so the dials stay recognisable
                 g.setColour(pct != 0 || hovered ? Palette::kRose : Palette::kRose.withAlpha(0.6f));
-                g.setFont(Fonts::caps(tier_ == KnobTier::Hero ? 10.0f : 9.0f, true));
+                g.setFont(Fonts::caps(tier_ == KnobTier::Hero ? 10.5f : 10.0f, true));
                 g.drawFittedText(labelText_.toUpperCase() + "  " + (pct > 0 ? "+" : "") + juce::String(pct) + "%",
                                  labelArea, juce::Justification::centredTop, 1);
                 return;
@@ -199,7 +241,7 @@ public:
         // Hover / drag: the value, in the poetic voice
         if (hovered && !dimmed_ && !unused_) {
             g.setColour(Palette::kMoon);
-            g.setFont(Fonts::serif(tier_ == KnobTier::Hero ? 14.0f : 12.5f, true));
+            g.setFont(Fonts::serif(tier_ == KnobTier::Hero ? 14.0f : 13.0f, true));
             juce::String valStr = (apvts_.getParameter(paramId_) != nullptr)
                 ? apvts_.getParameter(paramId_)->getCurrentValueAsText()
                 : juce::String(slider_.getValue(), 2);
@@ -208,7 +250,7 @@ public:
         }
 
         g.setColour((dimmed_ || unused_) ? Palette::kAsh : (tier_ == KnobTier::Hero ? Palette::kMoon.withAlpha(0.88f) : Palette::kMist));
-        g.setFont(Fonts::caps(tier_ == KnobTier::Hero ? 10.0f : 9.0f, tier_ == KnobTier::Hero));
+        g.setFont(Fonts::caps(tier_ == KnobTier::Hero ? 10.5f : 10.0f, tier_ == KnobTier::Hero));
         juce::String text = labelText_.toUpperCase();
         if (mappedCC_ >= 0) text += "  CC" + juce::String(mappedCC_);
         g.drawFittedText(text, labelArea, juce::Justification::centredTop, 1);
@@ -297,6 +339,7 @@ private:
         // Menus live on the desktop, outside the editor, so hand them our look explicitly
         menu.setLookAndFeel(&getLookAndFeel());
         menu.addSectionHeader(labelText_);
+        menu.addItem(4, "Type a value...");
         menu.addItem(1, "Return to default");
 
         if (midiLearn_) {
@@ -339,6 +382,8 @@ private:
                                        p->setValueNotifyingHost(p->getDefaultValue());
                                        p->endChangeGesture();
                                    }
+                               } else if (result == 4) {
+                                   self.startTyping();
                                } else if (result == 2 && self.midiLearn_) {
                                    self.midiLearn_->setTargetParameterForLearn(self.paramId_);
                                } else if (result == 3 && self.midiLearn_) {
@@ -377,6 +422,7 @@ private:
     float dragStartModDepth_ = 0.0f;
     int mappedCC_ = -1;
 
+    std::unique_ptr<juce::TextEditor> typing_;
     KnobSlider slider_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment_;
 };

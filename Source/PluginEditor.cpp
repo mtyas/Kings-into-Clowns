@@ -344,7 +344,7 @@ private:
         g.setColour(Palette::kMoon);
         g.setFont(Fonts::serif(25.0f, true));
         g.drawText("Kings into Clowns", juce::Rectangle<float>(80.0f, 10.0f, 300.0f, 30.0f), juce::Justification::centredLeft);
-        g.setFont(Fonts::caps(8.5f));
+        g.setFont(Fonts::caps(9.5f));
         g.setColour(Palette::kFaint);
         g.drawText("A RESONATOR & CLOUD INSTRUMENT  -  MTYAS", juce::Rectangle<float>(81.0f, 40.0f, 320.0f, 14.0f), juce::Justification::centredLeft);
 
@@ -549,12 +549,12 @@ KingsIntoClownsEditor::KingsIntoClownsEditor(KingsIntoClownsProcessor& p)
     view_ = std::make_unique<ric::ui::MainView>(p);
     addAndMakeVisible(*view_);
 
+    const int saved = processor_.getSavedEditorWidth(); // before setResizeLimits, which calls resized() and saves the smallest size
     setResizable(true, true);
     setResizeLimits(kDesignWidth * 3 / 4, kDesignHeight * 3 / 4, kDesignWidth * 3 / 2, kDesignHeight * 3 / 2);
     if (auto* c = getConstrainer())
         c->setFixedAspectRatio(static_cast<double>(kDesignWidth) / kDesignHeight);
 
-    const int saved = processor_.getSavedEditorWidth();
     const int w = saved > 0 ? std::clamp(saved, kDesignWidth * 3 / 4, kDesignWidth * 3 / 2) : kDesignWidth;
     setSize(w, w * kDesignHeight / kDesignWidth);
 }

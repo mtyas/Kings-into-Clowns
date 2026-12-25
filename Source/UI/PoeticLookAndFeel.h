@@ -15,8 +15,8 @@ namespace Palette {
 
     inline const juce::Colour kMoon      { 0xFFF1EBDD }; // primary text
     inline const juce::Colour kMist      { 0xFFB4B1C8 }; // secondary text
-    inline const juce::Colour kFaint     { 0xFF6E6C88 }; // captions
-    inline const juce::Colour kAsh       { 0xFF4A4960 }; // bypassed
+    inline const juce::Colour kFaint     { 0xFF8F8DA8 }; // captions
+    inline const juce::Colour kAsh       { 0xFF62617A }; // bypassed
 
     inline const juce::Colour kEmber     { 0xFFF3A66F }; // I.  the breath (voice / exciter)
     inline const juce::Colour kCoral     { 0xFFE9765F };

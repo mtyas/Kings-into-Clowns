@@ -34,6 +34,8 @@ It can also be an effect: feed your track's audio in and let it excite the reson
 - **Live everything** — a large animated canvas drawn from the audio itself, modulation you can
   *see* orbiting each dial, drag-and-drop modulation, a routing list that works both ways
   (*where does this tide flow?* / *what moves this dial?*).
+- **Dials that speak plainly** — every value in percent, semitones, Hz, seconds or dB. Click its name to
+  type one, and drag an LFO's own picture to make it quicker or slower.
 - **Play it from the screen** — click the ember to breathe a note, click the rings to strum,
   drag across the sky to travel through time.
 - **CLAP extras** — per-note polyphonic modulation and note expressions (tuning, brightness,
