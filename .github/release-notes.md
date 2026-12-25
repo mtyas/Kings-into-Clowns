@@ -1,7 +1,15 @@
 *a breath, a body, and the sky it dissolves into*
 
-First public release of **Kings into Clowns**, a resonator-and-cloud instrument by mtyas.
+**Kings into Clowns**, a resonator-and-cloud instrument by mtyas.
 Read the [manual](https://github.com/mtyas/Kings-into-Clowns/blob/main/docs/MANUAL.md).
+
+### New in 0.78
+
+- **A redesigned window**: values in real units that can be typed, clearer captions, and a size saved with the project.
+- **The Workshop**: long cloud memory saved with the project, your own sounds, tempo lock, a drawable Loom, morphing,
+  tunings and wavetables.
+- Favourites in the library, and A/B compare.
+- Fixed: a random crash on load, lost modulation edits and the sustain pedal.
 
 ### Downloads
 
