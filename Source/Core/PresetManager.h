@@ -122,11 +122,12 @@ public:
 
     static constexpr int kInitIndex = -1;
 
-    // The blank Init patch: plain settings, no modulation
+    // The blank Init patch: plain settings, no tides
     void loadInit() {
         currentIndex_ = kInitIndex;
         applyValues(initPreset_);
         modMatrix_.clearAll();
+        modMatrix_.addDefaultPlaying();
         if (loadExtras) loadExtras(nullptr);
     }
 
@@ -284,6 +285,7 @@ public:
 
     void saveModMatrixToXml(juce::XmlElement* modXml) const {
         if (!modXml) return;
+        modXml->setAttribute("playing", true); // the controllers' routes are among them
         const auto slots = modMatrix_.getSlots();
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!slots[i].enabled && std::abs(slots[i].amount) < 0.0001f) continue;
@@ -309,6 +311,8 @@ public:
                 modMatrix_.setSlot(static_cast<size_t>(idx), src, dst, amt, en);
             }
         }
+        // Before they could be changed, the wheel, slide and aftertouch always did these
+        if (!modXml->getBoolAttribute("playing", false)) modMatrix_.addDefaultPlaying();
     }
 
 private:

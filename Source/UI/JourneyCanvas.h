@@ -435,11 +435,11 @@ private:
         }
 
         // The time axis, in words
-        g.setFont(Fonts::serif(12.5f, true));
+        g.setFont(Fonts::sans(13.5f));
         g.setColour(Palette::kFaint);
-        g.drawText("now", juce::Rectangle<float>(skyLeft(), h - 22.0f, 80.0f, 14.0f), juce::Justification::centredLeft);
+        g.drawText("now", juce::Rectangle<float>(skyLeft(), h - 26.0f, 80.0f, 16.0f), juce::Justification::centredLeft);
         const int seconds = juce::roundToInt(snap_.cloudsSeconds);
-        g.drawText(snap_.cloudsSeconds < 1.5f ? juce::String("a moment ago") : seconds == 3 ? juce::String("three seconds ago") : juce::String(seconds) + " seconds ago", juce::Rectangle<float>(skyRight() - 140.0f, h - 22.0f, 140.0f, 14.0f), juce::Justification::centredRight);
+        g.drawText(snap_.cloudsSeconds < 1.5f ? juce::String("a moment ago") : seconds == 3 ? juce::String("three seconds ago") : juce::String(seconds) + " seconds ago", juce::Rectangle<float>(skyRight() - 140.0f, h - 26.0f, 140.0f, 16.0f), juce::Justification::centredRight);
 
         const juce::String caption = bypassed ? juce::String("the sky is clear")
                                    : snap_.cloudsFrozen ? (snap_.cloudsFrozen && soundName.isNotEmpty() ? soundName : juce::String("frozen in time"))
@@ -540,24 +540,24 @@ private:
     void drawZoneTitles(juce::Graphics& g) {
         struct Title { const char* numeral; const char* name; float x; juce::Colour c; };
         const Title titles[3] = {
-            { "I",   "the breath", 18.0f,              Palette::kEmber },
-            { "II",  "the body",   bodyStart_ + 18.0f, Palette::kJade },
-            { "III", "the sky",    skyStart_ + 18.0f,  Palette::kPearl },
+            { "I",   "The breath", 18.0f,              Palette::kEmber },
+            { "II",  "The body",   bodyStart_ + 18.0f, Palette::kJade },
+            { "III", "The sky",    skyStart_ + 18.0f,  Palette::kPearl },
         };
         for (const auto& t : titles) {
-            g.setFont(Fonts::serif(12.0f));
+            g.setFont(Fonts::sans(13.5f));
             g.setColour(t.c.withAlpha(0.8f));
-            g.drawText(t.numeral, juce::Rectangle<float>(t.x, 12.0f, 30.0f, 16.0f), juce::Justification::centredLeft);
-            g.setFont(Fonts::serif(15.0f, true));
+            g.drawText(t.numeral, juce::Rectangle<float>(t.x, 10.0f, 30.0f, 20.0f), juce::Justification::centredLeft);
+            g.setFont(Fonts::sans(15.0f));
             g.setColour(Palette::kMoon.withAlpha(0.85f));
-            g.drawText(t.name, juce::Rectangle<float>(t.x + 24.0f, 11.0f, 160.0f, 18.0f), juce::Justification::centredLeft);
+            g.drawText(t.name, juce::Rectangle<float>(t.x + 24.0f, 10.0f, 160.0f, 20.0f), juce::Justification::centredLeft);
         }
     }
 
     void drawCaption(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> zone) {
-        g.setFont(Fonts::caps(10.0f));
+        g.setFont(Fonts::sans(12.0f));
         g.setColour(Palette::kFaint);
-        g.drawText(text.toUpperCase(), zone.removeFromBottom(26.0f).withTrimmedBottom(8.0f).reduced(16.0f, 0.0f),
+        g.drawText(text, zone.removeFromBottom(28.0f).withTrimmedBottom(8.0f).reduced(16.0f, 0.0f),
                    juce::Justification::centred);
     }
 

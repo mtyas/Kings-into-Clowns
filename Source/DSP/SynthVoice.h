@@ -37,6 +37,7 @@ struct VoiceContextParams {
     std::array<ADSRParams, 3> envs{};
     bool ownChord = false;                               // the body's strings follow `chord` (semitones)
     std::array<float, 3> chord{ 7.0f, 12.0f, 19.0f };
+    float velocityToStrike = 1.0f;                       // 0: every note strikes alike
     const UserWavetable* wavetable = nullptr;
     const NoteTuning* tuning = nullptr;
 
@@ -50,7 +51,7 @@ public:
     void prepare(double sampleRate, int voiceIndex) noexcept;
     void reset() noexcept;
 
-    void noteOn(int midiNote, float velocity, int16_t channel, int32_t clapNoteId, bool legato = false) noexcept;
+    void noteOn(int midiNote, float velocity, int16_t channel, int32_t clapNoteId, bool legato = false, float velocityToStrike = 1.0f) noexcept;
     void noteOff(float velocity) noexcept;
     void triggerGenerativeStrum(float pitchOffsetSemis, float velocity = 0.75f) noexcept;
     void setGenerativePitch(float semis) noexcept { generativePitchSemis_ = semis; }
@@ -59,8 +60,9 @@ public:
     // CLAP per-note modulation & MPE expression hooks
     void applyClapPolyMod(ric::mod::Dest dest, float offset) noexcept;
     void clearClapPolyMod() noexcept;
-    void setMpePressure(float pressure) noexcept { mpePressure_ = pressure; }
-    void setMpeTimbre(float timbre) noexcept { mpeTimbre_ = timbre; }
+    // What the player's hands do, smoothed over a few milliseconds on their way to the matrix
+    void setPlaying(ric::mod::Source s, float value) noexcept { playing_[index(s)] = value; }
+    void snapPlaying() noexcept { smoothedPlaying_ = playing_; }
     void setMpePitchBend(float semitones) noexcept { mpePitchBendSemis_ = semitones; }
     void setNoteExpressionTuning(float semitones) noexcept { noteExprTuningSemis_ = semitones; }
 
@@ -112,8 +114,12 @@ private:
     float effectiveNote_ = 60.0f;
     float currentEnergy_ = 0.0f;
 
-    float mpePressure_ = 0.0f;
-    float mpeTimbre_ = 0.0f;
+    static constexpr size_t kPlaying = static_cast<size_t>(ric::mod::Source::Count) - static_cast<size_t>(ric::mod::Source::Velocity);
+    static constexpr size_t index(ric::mod::Source s) noexcept { return static_cast<size_t>(s) - static_cast<size_t>(ric::mod::Source::Velocity); }
+    std::array<float, kPlaying> playing_{}, smoothedPlaying_{};
+    float smoothing_ = 0.0f; // per sample
+    float level_ = 1.0f;     // the loudness the matrix asks for, followed without steps
+    juce::Random random_;
     float mpePitchBendSemis_ = 0.0f;
     float noteExprTuningSemis_ = 0.0f;
 

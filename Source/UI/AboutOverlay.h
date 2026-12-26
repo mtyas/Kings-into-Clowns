@@ -26,7 +26,7 @@ public:
 
         for (size_t i = 0; i < links_.size(); ++i) {
             links_[i] = std::make_unique<juce::HyperlinkButton>(labels[i], juce::URL(urls[i]));
-            links_[i]->setFont(Fonts::serif(14.0f, true), false, juce::Justification::centred);
+            links_[i]->setFont(Fonts::sans(15.0f), false, juce::Justification::centred);
             links_[i]->setColour(juce::HyperlinkButton::textColourId, Palette::kGold);
             links_[i]->setTooltip(urls[i]);
             addAndMakeVisible(*links_[i]);
@@ -60,14 +60,14 @@ public:
 
         auto area = cardBounds().reduced(36, 0).withTrimmedTop(84);
         g.setColour(Palette::kMoon);
-        g.setFont(Fonts::serif(30.0f, true));
+        g.setFont(Fonts::sans(30.0f));
         g.drawText("Kings into Clowns", area.removeFromTop(38), juce::Justification::centred);
 
         g.setColour(Palette::kMist);
-        g.setFont(Fonts::serif(14.0f, true));
+        g.setFont(Fonts::sans(15.0f));
         g.drawText("a breath, a body, and the sky it dissolves into", area.removeFromTop(22), juce::Justification::centred);
 
-        g.setFont(Fonts::caps(9.5f));
+        g.setFont(Fonts::sans(12.0f));
         g.setColour(Palette::kFaint);
         g.drawText("BY MATTHEW TYAS (MTYAS)   -   VERSION " JucePlugin_VersionString, area.removeFromTop(26), juce::Justification::centred);
 
@@ -85,7 +85,7 @@ public:
             "permission notice are included. THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND.\n"
             "This plugin is an independent work by mtyas and is not affiliated with or endorsed by Mutable Instruments.";
         g.setColour(Palette::kMist.withAlpha(0.8f));
-        g.setFont(Fonts::sans(11.0f));
+        g.setFont(Fonts::sans(12.5f));
         g.drawFittedText(notice, area.withTrimmedBottom(54), juce::Justification::centredTop, 10, 1.0f);
     }
 

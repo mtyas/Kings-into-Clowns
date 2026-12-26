@@ -56,7 +56,7 @@ public:
         }
         if (dragStep_ >= 0) {
             g.setColour(Palette::kMoon);
-            g.setFont(Fonts::caps(10.0f, true));
+            g.setFont(Fonts::sans(12.0f, true));
             const int semis = static_cast<int>(std::lround(semitones(pattern().get(dragStep_).value)));
             g.drawText((semis > 0 ? "+" : "") + juce::String(semis), stepArea(dragStep_).withHeight(14.0f).expanded(10.0f, 0.0f).translated(0.0f, 3.0f), juce::Justification::centred);
         }
@@ -158,7 +158,7 @@ public:
             if (stored) Draw::glow(g, a.getCentre(), 22.0f, colours[c], on ? 0.5f : 0.25f);
             g.setColour(colours[c].withAlpha(stored ? 0.9f : 0.3f));
             g.drawEllipse(a.reduced(3.0f), stored ? 1.6f : 1.0f);
-            g.setFont(Fonts::caps(10.5f, true));
+            g.setFont(Fonts::sans(13.0f, true));
             g.drawText(juce::String::charToString(static_cast<juce::juce_wchar>('A' + c)), a, juce::Justification::centred);
         }
         const auto p = point();
@@ -287,13 +287,13 @@ public:
 
     void paint(juce::Graphics& g) override {
         Draw::card(g, getLocalBounds().toFloat());
-        static const char* const titles[4] = { "the clouds' memory", "the loom's pattern", "between patches", "tuning & waves" };
+        static const char* const titles[4] = { "Clouds' memory", "Loom pattern", "Morph between patches", "Tuning & waves" };
         const juce::Colour colours[4] = { Palette::kPearl, Palette::kIris, Palette::kGold, Palette::kJade };
         for (int i = 0; i < 4; ++i) {
             const auto c = column(i);
-            g.setFont(Fonts::serif(15.0f, true));
+            g.setFont(Fonts::sans(15.0f));
             g.setColour(colours[i]);
-            g.drawText(titles[i], c.withHeight(20).translated(0, 10), juce::Justification::centredLeft);
+            g.drawText(titles[i], c.withHeight(20).translated(0, 7), juce::Justification::centredLeft);
             if (i > 0) {
                 g.setColour(Palette::kEdgeSoft);
                 g.drawVerticalLine(c.getX() - 11, 14.0f, static_cast<float>(getHeight() - 14));
@@ -302,7 +302,7 @@ public:
     }
 
     void resized() override {
-        const int top = 36, bottom = getHeight() - 12;
+        const int top = 32, bottom = getHeight() - 10;
         auto a = column(0).withTop(top).withBottom(bottom);
         loadSound_.setBounds(a.removeFromTop(26));
         a.removeFromTop(6);
@@ -321,11 +321,10 @@ public:
 
         auto b = column(1).withTop(top).withBottom(bottom);
         row = b.removeFromBottom(26);
-        const int w = (row.getWidth() - 4 * 6) / 5;
-        scale_.setBounds(row.removeFromLeft(w + 26));
+        scale_.setBounds(row.removeFromLeft(110));
         row.removeFromLeft(6);
         for (auto* c : std::initializer_list<juce::Component*>{ &midiOut_, &keep_, &free_ }) {
-            c->setBounds(row.removeFromLeft(w - 16));
+            c->setBounds(row.removeFromLeft(74));
             row.removeFromLeft(6);
         }
         drag_.setBounds(row);

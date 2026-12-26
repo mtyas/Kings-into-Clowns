@@ -6,11 +6,11 @@
 
 namespace ric::ui { class MainView; }
 
-// The editor is a scalable window onto a fixed 1280 x 800 design surface (MainView)
+// The editor is a scalable window onto a fixed 1280 x 820 design surface (MainView)
 class KingsIntoClownsEditor : public juce::AudioProcessorEditor {
 public:
     static constexpr int kDesignWidth = 1280;
-    static constexpr int kDesignHeight = 800;
+    static constexpr int kDesignHeight = 820;
 
     explicit KingsIntoClownsEditor(KingsIntoClownsProcessor&);
     ~KingsIntoClownsEditor() override;

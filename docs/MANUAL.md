@@ -36,7 +36,8 @@ Sound travels from left to right, through three stages:
 | **III** | *the sky* | Where the sound drifts, and remembers: a granular cloud that records the last ~3 seconds, with reverb. |
 
 Underneath, **the tides** — three LFOs, three envelopes and the generative **Loom** — can move any
-of the twenty glowing dials of the three stages.
+of the twenty glowing dials of the three stages. So can your playing: velocity, the wheels, aftertouch,
+slide, the key and chance.
 
 Each stage has a small **power ring** at its top right. Switch it off and the stage *rests*:
 its dials grey out and the signal passes around it.
@@ -55,7 +56,7 @@ its dials grey out and the signal passes around it.
 4. Turn **Position** in the sky — or simply **drag across the sky** on the canvas — to make the
    grains listen further back in time.
 5. Press **Freeze**. The last seconds are held still; keep playing inside them.
-6. Drag the **LFO 1** chip in the tides onto **Damping**. The dial starts to breathe; the gold
+6. Drag the **LFO 1** chip under *Modulation* onto **Decay**. The dial starts to breathe; the gold
    "moon" on its rim shows where the modulation has taken it.
 7. Click the ‹ › arrows next to the patch name to wander through the other patches.
 
@@ -209,43 +210,61 @@ with your project.
 
 ![The tides](images/tides.png)
 
-Seven sources, each shown as a chip with a live trace of what it is doing:
+Fourteen sources in two rows. The upper row moves by itself, the lower row is what you do on the
+keyboard. Each chip shows its live value, and the number in its corner counts the dials it moves.
 
-| Chip | Source | Range |
+| Source | What it follows | Range |
 |---|---|---|
-| **LFO 1–3** | low-frequency oscillators: sine, triangle, saw or *s&h* (smooth random) | bipolar |
-| **ENV 1** | the amplitude envelope (it also opens the voice's low-pass gate) | 0 → 1 |
-| **ENV 2, ENV 3** | free modulation envelopes, per note | 0 → 1 |
-| **LOOM** | the generative sequencer's melody (see below) | bipolar |
+| **LFO 1–3** | low-frequency oscillators: sine, triangle, saw or *s&h* (smooth random) | both ways |
+| **ENV 1** | the loudness envelope (it also opens the voice's low-pass gate) | 0 → 1 |
+| **ENV 2, ENV 3** | free envelopes, per note | 0 → 1 |
+| **Loom** | the generative sequencer's melody (see below) | both ways |
+| **Velocity** | how hard the key is struck | 0 → 1 |
+| **Mod Wheel** | MIDI controller 1 | 0 → 1 |
+| **Aftertouch** | pressure on the held key, per note if your keyboard sends it | 0 → 1 |
+| **Slide** | MIDI controller 74, the slide of MPE keyboards | 0 → 1 |
+| **Pitch Bend** | the pitch wheel, on top of the bend itself | both ways |
+| **Key** | the key played: 0 at middle C, 1 three octaves above it | both ways |
+| **Random** | a new value for every note | both ways |
 
-The small dots on a chip count how many dials it moves.
+### What your playing does
 
-### Connecting a tide to a dial
+![The Velocity page](images/velocity.png)
 
-- **Drag** a chip onto any glowing dial (the dial's rim turns rose as you hover).
-  It connects at +30 %.
-- Or select a chip and press **Touch**: every dial this tide can reach glows and pulses in rose,
-  the stages are framed in rose, and each dial shows its name with the current depth
-  (*RATIO +30%*). Drag any dial up or down to set how far the tide moves it; double-click a dial to
-  disconnect it. A rose banner reminds you Touch is on — press **Touch** again to finish.
+Select a chip of the lower row to see everything that controller moves, and change it. A new sound starts
+with the **Mod Wheel** and **Slide** on the voice's *Timbre* and **Aftertouch** on the body's
+*Brightness*; both can be disconnected or sent elsewhere.
 
-![Touch mode](images/touch-mode-crop.png)
-- Or right-click a dial → **Tides** → choose a source and a depth.
+- **Velocity** always drives the strike of the body too. The **To strike** dial sets how much; at 0 %
+  every note strikes alike.
+- To make soft notes softer, select **Velocity**, press **Add a destination…** and choose **Loudness of
+  the note**.
+- **Pitch Bend** has the bend ranges: *Range* for ordinary keyboards, *MPE range* for single notes.
 
-Pitch dials (*Tune*, *Pitch*) are scaled so that 100 % = ±24 semitones.
+### Connecting a source to a dial
 
-### Where it flows / what moves it
+There are four ways, and none of them stays switched on:
 
-The column on the right reads the modulation both ways:
+- **Add a destination…** lists every dial by stage. Ticked ones are connected; choose one again to
+  disconnect it. *Loudness of the note* has no dial and is found only here.
+- **Pick a dial**, then click the dial. That one click connects it, and dials turn as usual again.
+  Esc, or a click anywhere else, cancels.
 
-- **Click a chip** → *WHERE IT FLOWS*: every dial that tide moves.
-- **Click a dial** → *WHAT MOVES TIMBRE* (for example): every tide moving that dial. The inspected
-  dial gets a golden rim.
+![Picking a dial](images/pick-a-dial.png)
+- **Drag** a chip onto a dial.
+- **Right-click** a dial → **Connect a source**.
 
-![A touched dial lists the tides that move it](images/dial-sources-and-sync.png)
+A new connection starts at +30 % (+60 % for loudness, one semitone for pitch). Then **drag its line left or
+right** in the column to change the depth, with Shift for small steps. **×** disconnects it and
+**Clear all** disconnects everything listed. Pitch dials show their depth in semitones, up to ±24.
 
-In both views, **drag a row left/right** to change its depth, click **×** to let it go, and press
-**Still** to disconnect everything listed.
+### Both ways round
+
+- **Click a chip** → *What LFO 1 moves*: every dial it moves.
+- **Click a dial** → *What moves Voice: Timbre* (for example): everything moving that dial, with
+  **Add a source…** below. The dial gets a golden rim.
+
+![A touched dial lists what moves it](images/dial-sources-and-sync.png)
 
 ### LFO pages
 
@@ -348,9 +367,9 @@ saved with the project and with patches you keep. *Morph X* and *Morph Y* can be
 | Click the name | Type a value, with or without its unit. |
 | Mouse wheel | Nudge. |
 | Hover | Shows the value in place of the label; the name returns as soon as the pointer leaves. |
-| Click | Lists the tides moving this dial in the right-hand column. |
-| Right-click | Menu: type a value, return to default, learn / forget a MIDI CC, connect any tide at ±10/25/50 %, still all tides on this dial. |
-| Drop a tide | Connects that tide. |
+| Click | Lists what moves this dial in the right-hand column. |
+| Right-click | Menu: type a value, return to default, learn / forget a MIDI CC, connect or disconnect any source, set its depth. |
+| Drop a source | Connects it. |
 
 On every modulated dial, the **gold moon** riding the rim shows where the modulation has taken the
 value right now; the gold arc joins it to the dial's own setting.
@@ -362,23 +381,23 @@ value right now; the gold arc joins it to the dial's own setting.
 ![The library](images/library.png)
 
 Open it by clicking the patch name. Categories on the left come from the patches themselves;
-the search field finds words in names, categories *and* lines of verse.
+the search field finds words in names, categories and descriptions.
 
 - **Init** starts from a blank page: a plain mallet strike on one string, a light cloud, every
-  tide disconnected. It is not in the patch list; ‹ › from Init go to the first / last patch.
+  tide disconnected (the wheel, slide and aftertouch keep their usual jobs). It is not in the patch list; ‹ › from Init go to the first / last patch.
 - **The star** beside a patch marks it as a favourite; **Favourites** on the left shows only those.
 - **Last used** lists the patches you were in most recently, **User** your own. **Random** picks any patch of the
   chosen group, and the ‹ › arrows stay in it too.
 - **Click** a patch to hear it, **double-click** (or press Enter) to choose it and close.
 
 ![Init](images/init.png)
-- **Keep** saves the current sound as a new patch — give it a name and, if you like, a line of verse.
+- **Save** keeps the current sound as a new patch. Give it a name and, if you like, a description.
 - **Rename** gives a patch of your own another name, and the category chosen on the left. Its star goes along.
-- **Let go** moves the selected patch to the bin (your own patches only).
+- **Delete** moves the selected patch to the bin (your own patches only).
 - **Import / Export** share `.kicpreset` files (older `.ricpreset` files load too).
 
 Your patches live in your user application-data folder under `mtyas/KingsIntoClowns/Presets`.
-A patch stores every dial, every switch and every tide connection, and also the Loom steps you drew, the
+A patch stores every dial, every switch and every connection, and also the Loom steps you drew, the
 morph corners and your wavetable. A loaded sound and the tuning belong to the project.
 
 ---
@@ -387,8 +406,9 @@ morph corners and your wavetable. A loaded sound and the tuning belong to the pr
 
 - **MIDI learn**: press *Learn*, touch a dial, move a controller. Or right-click a dial →
   *Learn MIDI CC*. Learned CCs are shown under the dial's name and saved with the session.
-- **CC 1 / CC 74** brighten the voice (timbre), **channel / poly aftertouch** brightens the body.
-- **Pitch bend**: ±2 semitones on channel 1, ±12 on other channels (MPE). Change both in [the Workshop](#the-workshop).
+- **Velocity, mod wheel (CC 1), slide (CC 74), channel and poly aftertouch, pitch bend**: each can move any
+  dial, see [What your playing does](#what-your-playing-does).
+- **Pitch bend**: ±2 semitones on channel 1, ±12 on other channels (MPE). Change both on the *Pitch Bend* page or in [the Workshop](#the-workshop).
 - **Separate outputs**: besides the main mix, hosts can switch on *Voices & Bodies* (everything before
   the clouds) and *Clouds* (the clouds and their reverb alone).
 - In **CLAP** hosts (Bitwig, REAPER, …) the twenty modulatable dials accept *polyphonic

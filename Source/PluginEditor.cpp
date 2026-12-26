@@ -137,12 +137,18 @@ public:
         };
 
         // ---- Tides --------------------------------------------------------------
-        tides_.onAssignModeChanged = [this](std::optional<ric::mod::Source> src) {
-            // choosing a tide returns the routing column to "where it flows"
+        tides_.onSelected = [this](int) {
+            // choosing a source returns the routing column to what it moves
+            stopPicking();
             if (inspectedKnob_ != nullptr) { inspectedKnob_->setInspected(false); inspectedKnob_ = nullptr; }
-            for (auto* k : allKnobs_) k->setActiveModAssignSource(src);
-            touchSource_ = src;
-            repaint();
+        };
+        tides_.onPick = [this](std::optional<ric::mod::Source> src) {
+            if (src.has_value()) startPicking(*src); else stopPicking();
+        };
+        tides_.nameOf = [this](ric::mod::Dest d) {
+            if (auto* k = modulatableKnobs_[static_cast<size_t>(d)])
+                return juce::String(d <= Dest::DirectMix ? "Voice: " : d <= Dest::RingsTune ? "Body: " : "Clouds: ") + k->getLabel();
+            return ric::mod::getDestName(d);
         };
         tides_.onRoutingChanged = [this]() { refreshAllBadges(); };
         addAndMakeVisible(tides_);
@@ -150,6 +156,15 @@ public:
 
         for (auto* k : allKnobs_) {
             k->onTideDropped = [this](ric::mod::Source src) {
+                tides_.select(static_cast<int>(src));
+                refreshAllBadges();
+            };
+            k->onPicked = [this](ric::mod::Dest d) {
+                if (!picking_.has_value()) return;
+                auto& matrix = processor_.getSynthEngine().getModMatrix();
+                const auto src = *picking_;
+                if (std::abs(matrix.getConnectionAmount(src, d)) < 0.005f) matrix.assignOrUpdateConnection(src, d, ric::mod::defaultDepth(d));
+                stopPicking();
                 tides_.select(static_cast<int>(src));
                 refreshAllBadges();
             };
@@ -163,12 +178,36 @@ public:
 
         addChildComponent(presetBrowser_);
         addChildComponent(aboutOverlay_);
+        setWantsKeyboardFocus(true);
+        addMouseListener(&pickCanceller_, true);
 
         onPresetChanged();
         startTimerHz(60);
     }
 
-    ~MainView() override { stopTimer(); }
+    ~MainView() override { stopTimer(); removeMouseListener(&pickCanceller_); }
+
+    // Picking a destination lasts for one click on a dial; Esc or a click anywhere else ends it
+    void startPicking(ric::mod::Source src) {
+        picking_ = src;
+        for (auto* k : modulatableKnobs_) if (k != nullptr) k->setPicking(true);
+        tides_.setPicking(true);
+        grabKeyboardFocus();
+        repaint();
+    }
+    void stopPicking() {
+        if (!picking_.has_value()) return;
+        picking_.reset();
+        for (auto* k : modulatableKnobs_) if (k != nullptr) k->setPicking(false);
+        tides_.setPicking(false);
+        repaint();
+    }
+    bool isPicking() const noexcept { return picking_.has_value(); }
+    bool keyPressed(const juce::KeyPress& key) override {
+        if (key != juce::KeyPress::escapeKey || !picking_.has_value()) return false;
+        stopPicking();
+        return true;
+    }
 
     //==========================================================================
     void paint(juce::Graphics& g) override {
@@ -178,17 +217,17 @@ public:
 
         paintHeader(g);
 
-        struct StageText { const char* numeral; const char* name; const char* poem; juce::Colour c; };
+        struct StageText { const char* numeral; const char* name; juce::Colour c; };
         const StageText stages[3] = {
-            { "I",   "VOICE & EXCITER", "what is sung into the body",        Palette::kEmber },
-            { "II",  "RESONATOR",       "what holds the sound, and rings",   Palette::kJade },
-            { "III", "CLOUDS & SPACE",  "where the sound drifts, and remembers", Palette::kPearl },
+            { "I",   "Voice & Exciter", Palette::kEmber },
+            { "II",  "Resonator",       Palette::kJade },
+            { "III", "Clouds & Space",  Palette::kPearl },
         };
         const bool bypassed[3] = { exciterPower_.getToggleState(), ringsPower_.getToggleState(), cloudsPower_.getToggleState() };
         for (int i = 0; i < 3; ++i) {
             const auto r = stageBounds(i).toFloat();
             Draw::card(g, r, 16.0f, bypassed[i] ? 0.6f : 1.0f);
-            if (touchSource_.has_value()) {
+            if (picking_.has_value()) {
                 g.setColour(Palette::kRose.withAlpha(0.65f));
                 g.drawRoundedRectangle(r.reduced(0.5f), 16.0f, 1.6f);
             }
@@ -196,15 +235,11 @@ public:
             const auto col = bypassed[i] ? Palette::kAsh : s.c;
             g.setColour(col);
             g.fillRoundedRectangle(r.getX() + 18.0f, r.getY() + 1.0f, 36.0f, 2.0f, 1.0f);
-            g.setFont(Fonts::serif(15.0f));
-            g.drawText(s.numeral, juce::Rectangle<float>(r.getX() + 18.0f, r.getY() + 12.0f, 34.0f, 20.0f), juce::Justification::centredLeft);
-            g.setFont(Fonts::caps(10.5f, true));
+            g.setFont(Fonts::sans(15.0f));
+            g.drawText(s.numeral, juce::Rectangle<float>(r.getX() + 18.0f, r.getY() + 12.0f, 34.0f, 22.0f), juce::Justification::centredLeft);
+            g.setFont(Fonts::sans(16.0f, true));
             g.setColour(bypassed[i] ? Palette::kFaint : Palette::kMoon);
-            g.drawText(s.name, juce::Rectangle<float>(r.getX() + 50.0f, r.getY() + 8.0f, 220.0f, 16.0f), juce::Justification::centredLeft);
-            g.setFont(Fonts::serif(12.5f, true));
-            g.setColour(Palette::kMist.withAlpha(bypassed[i] ? 0.5f : 0.9f));
-            g.drawText(bypassed[i] ? juce::String("resting - the signal passes around it") : juce::String(s.poem),
-                       juce::Rectangle<float>(r.getX() + 50.0f, r.getY() + 23.0f, 260.0f, 16.0f), juce::Justification::centredLeft);
+            g.drawText(juce::String(s.name) + (bypassed[i] ? "  (bypassed)" : ""), juce::Rectangle<float>(r.getX() + 44.0f, r.getY() + 12.0f, 230.0f, 22.0f), juce::Justification::centredLeft);
         }
 
         // Signal flow between the stages: a single mote of light in each gap
@@ -224,14 +259,14 @@ public:
         presetTitle_.setBounds(466, 8, 348, 50);
         nextPresetBtn_.setBounds(818, 18, 30, 30);
 
-        workshopBtn_.setBounds(356, 20, 70, 26);
-        polyphonyCombo_.setBounds(864, 19, 114, 28);
+        workshopBtn_.setBounds(334, 19, 92, 28);
+        polyphonyCombo_.setBounds(856, 19, 124, 28);
         abBtn_.setBounds(984, 20, 40, 26);
         undoBtn_.setBounds(1030, 19, 28, 28);
         redoBtn_.setBounds(1060, 19, 28, 28);
-        learnBtn_.setBounds(1096, 20, 62, 26);
+        learnBtn_.setBounds(1094, 19, 64, 28);
         aboutBtn_.setBounds(1164, 19, 28, 28);
-        masterKnob_->setBounds(1214, 4, 52, 60);
+        masterKnob_->setBounds(1212, 2, 56, 62);
 
         canvas_.setBounds(canvasBounds());
         workshop_.setBounds(canvasBounds());
@@ -243,7 +278,7 @@ public:
         exciterPower_.setBounds(s1.getRight() - 44, s1.getY() + 10, 28, 28);
         {
             auto row = comboRow(s1);
-            sourceCombo_.setBounds(row.removeFromRight(124));
+            sourceCombo_.setBounds(row.removeFromRight(130));
             row.removeFromRight(8);
             engineCombo_.setBounds(row);
         }
@@ -251,7 +286,7 @@ public:
 
         // II.
         ringsPower_.setBounds(s2.getRight() - 44, s2.getY() + 10, 28, 28);
-        strumBtn_.setBounds(s2.getRight() - 44 - 8 - 70, s2.getY() + 13, 70, 22);
+        strumBtn_.setBounds(s2.getRight() - 44 - 8 - 74, s2.getY() + 11, 74, 26);
         {
             auto row = comboRow(s2);
             stringsCombo_.setBounds(row.removeFromRight(104));
@@ -262,7 +297,7 @@ public:
 
         // III.
         cloudsPower_.setBounds(s3.getRight() - 44, s3.getY() + 10, 28, 28);
-        freezeBtn_.setBounds(s3.getRight() - 44 - 8 - 74, s3.getY() + 13, 74, 22);
+        freezeBtn_.setBounds(s3.getRight() - 44 - 8 - 78, s3.getY() + 11, 78, 26);
         cloudModeCombo_.setBounds(comboRow(s3));
         layoutKnobs(s3, stageKnobs_[2], 4);
 
@@ -293,29 +328,29 @@ public:
         g.fillRoundedRectangle(r, 16.0f);
         g.setColour(Palette::kPearl);
         g.drawRoundedRectangle(r, 16.0f, 1.6f);
-        g.setFont(Fonts::serif(20.0f, true));
-        g.drawText("let the clouds hold this sound", r.withHeight(252.0f), juce::Justification::centred);
+        g.setFont(Fonts::sans(20.0f));
+        g.drawText("Drop it here: the clouds will hold this sound", r.withHeight(230.0f), juce::Justification::centred);
     }
 
 private:
-    static juce::Rectangle<int> skyBounds() { return stageBounds(2).withTop(70); }
-    static juce::Rectangle<int> canvasBounds() { return { 16, 70, 1248, 252 }; }
-    static juce::Rectangle<int> tidesBounds() { return { 16, 606, 1248, 182 }; }
+    static juce::Rectangle<int> skyBounds() { return stageBounds(2).withTop(66); }
+    static juce::Rectangle<int> canvasBounds() { return { 16, 66, 1248, 230 }; }
+    static juce::Rectangle<int> tidesBounds() { return { 16, 586, 1248, 224 }; }
 
     static juce::Rectangle<int> stageBounds(int i) {
         static constexpr int xs[3] = { 16, 400, 832 };
         static constexpr int ws[3] = { 372, 420, 432 };
-        return { xs[i], 330, ws[i], 268 };
+        return { xs[i], 304, ws[i], 274 };
     }
 
     static juce::Rectangle<int> comboRow(juce::Rectangle<int> s) {
-        return { s.getX() + 16, s.getY() + 50, s.getWidth() - 32, 28 };
+        return { s.getX() + 16, s.getY() + 45, s.getWidth() - 32, 30 };
     }
 
     // first `heroCount` knobs on the hero row, the rest on the row beneath
     static void layoutKnobs(juce::Rectangle<int> s, const std::vector<PoeticKnob*>& knobs, size_t heroCount) {
-        auto heroRow = juce::Rectangle<int>(s.getX() + 10, s.getY() + 86, s.getWidth() - 20, 104);
-        auto smallRow = juce::Rectangle<int>(s.getX() + 10, s.getY() + 194, s.getWidth() - 20, 70);
+        auto heroRow = juce::Rectangle<int>(s.getX() + 10, s.getY() + 83, s.getWidth() - 20, 102);
+        auto smallRow = juce::Rectangle<int>(s.getX() + 10, s.getY() + 192, s.getWidth() - 20, 76);
         const size_t smallCount = knobs.size() - heroCount;
         const int hw = heroRow.getWidth() / static_cast<int>(heroCount);
         const int sw = smallCount > 0 ? std::min(hw, smallRow.getWidth() / static_cast<int>(smallCount)) : 0;
@@ -342,11 +377,11 @@ private:
         }
 
         g.setColour(Palette::kMoon);
-        g.setFont(Fonts::serif(25.0f, true));
+        g.setFont(Fonts::logo(25.0f));
         g.drawText("Kings into Clowns", juce::Rectangle<float>(80.0f, 10.0f, 300.0f, 30.0f), juce::Justification::centredLeft);
-        g.setFont(Fonts::caps(9.5f));
+        g.setFont(Fonts::sans(12.0f));
         g.setColour(Palette::kFaint);
-        g.drawText("A RESONATOR & CLOUD INSTRUMENT  -  MTYAS", juce::Rectangle<float>(81.0f, 40.0f, 320.0f, 14.0f), juce::Justification::centredLeft);
+        g.drawText("Resonator and cloud instrument by mtyas", juce::Rectangle<float>(81.0f, 39.0f, 250.0f, 16.0f), juce::Justification::centredLeft);
 
         // Output light
         const auto meter = juce::Rectangle<float>(1200.0f, 17.0f, 8.0f, 32.0f);
@@ -427,8 +462,8 @@ private:
 
         applyKnobRoles();
 
-        // Touch mode: every dial the tide can reach breathes in rose
-        if (touchSource_.has_value()) {
+        // While picking, every dial that can be a destination breathes in rose
+        if (picking_.has_value()) {
             const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now * 0.0045));
             for (auto* k : modulatableKnobs_)
                 if (k != nullptr) k->setAssignPulse(pulse);
@@ -498,7 +533,19 @@ private:
     std::array<PoeticKnob*, ric::mod::ModMatrix::kNumDests> modulatableKnobs_{};
     std::vector<PoeticKnob*> allKnobs_;
     PoeticKnob* inspectedKnob_ = nullptr;
-    std::optional<ric::mod::Source> touchSource_;
+    std::optional<ric::mod::Source> picking_;
+    struct PickCanceller : juce::MouseListener {
+        explicit PickCanceller(MainView& v) : view(v) {}
+        void mouseDown(const juce::MouseEvent& e) override {
+            if (!view.isPicking()) return;
+            for (auto* c = e.eventComponent; c != nullptr; c = c->getParentComponent()) {
+                if (auto* k = dynamic_cast<PoeticKnob*>(c); k != nullptr && k->getModDest().has_value()) return;
+                if (c == &view.tides_) return; // its own button ends it, choosing another source does too
+            }
+            view.stopPicking();
+        }
+        MainView& view;
+    } pickCanceller_{ *this };
     std::array<int, 4> lastRoleKeys_ { -1, -1, -1, -1 };
 
     // Names and tooltips follow the selected voice model, resonator model and cloud mode

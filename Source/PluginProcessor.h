@@ -34,7 +34,7 @@
     X(polyphonyMode) X(masterGain) \
     X(cloudsMemory) X(cloudsSync) X(cloudsDivision) X(cloudsReverse) X(cloudsScatter) X(cloudsSnap) \
     X(loomScale) X(loomMidiOut) X(ownChord) X(chord2) X(chord3) X(chord4) \
-    X(morphOn) X(morphX) X(morphY) X(bendRange) X(mpeBendRange)
+    X(morphOn) X(morphX) X(morphY) X(bendRange) X(mpeBendRange) X(velocityToStrike)
 
 class KingsIntoClownsProcessor : public juce::AudioProcessor,
                                  public clap_juce_extensions::clap_properties,

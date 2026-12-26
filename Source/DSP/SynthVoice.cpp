@@ -6,6 +6,8 @@ namespace ric::dsp {
 
 void SynthVoice::prepare(double sampleRate, int voiceIndex) noexcept {
     voiceIndex_ = voiceIndex;
+    smoothing_ = 1.0f / static_cast<float>(std::max(1.0, sampleRate * 0.006));
+    random_.setSeed(voiceIndex * 7919 + 17);
     plaits_.prepare(sampleRate);
     braids_.prepare(sampleRate);
     rings_.prepare(sampleRate);
@@ -25,8 +27,9 @@ void SynthVoice::reset() noexcept {
     generativePitchSemis_ = 0.0f;
     effectiveNote_ = 60.0f;
     currentEnergy_ = 0.0f;
-    mpePressure_ = 0.0f;
-    mpeTimbre_ = 0.0f;
+    playing_.fill(0.0f);
+    smoothedPlaying_.fill(0.0f);
+    level_ = 1.0f;
     mpePitchBendSemis_ = 0.0f;
     noteExprTuningSemis_ = 0.0f;
     currentSources_.fill(0.0f);
@@ -39,7 +42,7 @@ void SynthVoice::reset() noexcept {
     for (auto& e : envs_) e.reset();
 }
 
-void SynthVoice::noteOn(int midiNote, float velocity, int16_t channel, int32_t clapNoteId, bool legato) noexcept {
+void SynthVoice::noteOn(int midiNote, float velocity, int16_t channel, int32_t clapNoteId, bool legato, float velocityToStrike) noexcept {
     midiNote_ = midiNote;
     velocity_ = std::clamp(velocity, 0.05f, 1.0f);
     channel_ = channel;
@@ -49,12 +52,18 @@ void SynthVoice::noteOn(int midiNote, float velocity, int16_t channel, int32_t c
     gateOpen_ = true;
     droneFxActive_ = false;
 
+    using ric::mod::Source;
+    setPlaying(Source::Velocity, velocity_);
+    setPlaying(Source::Key, std::clamp((static_cast<float>(midiNote) - 60.0f) / 36.0f, -1.0f, 1.0f));
+
     if (!legato) {
+        setPlaying(Source::Random, random_.nextFloat() * 2.0f - 1.0f);
         clapPolyOffsets_.fill(0.0f);
         noteExprTuningSemis_ = 0.0f;
         for (auto& e : envs_) e.noteOn();
-        plaits_.triggerStrike(velocity_);
-        rings_.triggerStrum(velocity_);
+        const float strike = 0.8f + (velocity_ - 0.8f) * velocityToStrike;
+        plaits_.triggerStrike(strike);
+        rings_.triggerStrum(strike);
     }
 }
 
@@ -114,7 +123,7 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
     const float ampEnvVal = droneFxActive_ ? std::max(envVals[0], 0.85f) : envVals[0];
     const float subBlend = std::clamp(finalDestParams_[static_cast<size_t>(ric::mod::Dest::SubBlend)], 0.0f, 1.0f);
 
-    // 2. Populate the 7 clear Modulation Sources (LFO 1, LFO 2, LFO 3, ENV 1, ENV 2, ENV 3, LOOM)
+    // 2. Everything that can move a dial: the tides, then what the player does
     using namespace ric::mod;
     currentSources_[static_cast<size_t>(Source::LFO1)] = globalLfoValues[0];
     currentSources_[static_cast<size_t>(Source::LFO2)] = globalLfoValues[1];
@@ -123,6 +132,12 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
     currentSources_[static_cast<size_t>(Source::ENV2)] = envVals[1];
     currentSources_[static_cast<size_t>(Source::ENV3)] = envVals[2];
     currentSources_[static_cast<size_t>(Source::LOOM)] = marblesState.cvX1;
+
+    const float toward = 1.0f - std::exp(-static_cast<float>(numSamples) * smoothing_);
+    for (size_t i = 0; i < kPlaying; ++i) {
+        smoothedPlaying_[i] += (playing_[i] - smoothedPlaying_[i]) * toward;
+        currentSources_[static_cast<size_t>(Source::Velocity) + i] = smoothedPlaying_[i];
+    }
 
     // 3. Evaluate Modulation Matrix + CLAP Polyphonic Modulation Offsets
     modMatrix.evaluate(currentSources_, ctx.baseDestParams, clapPolyOffsets_, finalDestParams_);
@@ -153,7 +168,7 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
         pPatch.note      = effectiveNote_;
         pPatch.wavetable = ctx.wavetable;
         pPatch.harmonics = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscHarmonics)], 0.0f, 1.0f);
-        pPatch.timbre    = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscTimbre)] + mpeTimbre_ * 0.35f, 0.0f, 1.0f);
+        pPatch.timbre    = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscTimbre)], 0.0f, 1.0f);
         pPatch.morph     = std::clamp(finalDestParams_[static_cast<size_t>(Dest::OscMorph)], 0.0f, 1.0f);
         // Couple internal LPG smoothly to ENV 1 so there are no redundant LPG knobs
         pPatch.lpgColour = std::clamp(0.35f + ampEnvVal * 0.55f, 0.0f, 1.0f);
@@ -195,7 +210,7 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
         rPatch.chord           = ctx.chord;
         rPatch.frequency       = ringsPitchNote;
         rPatch.structure       = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsStructure)],  0.0f, 0.995f);
-        rPatch.brightness      = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsBrightness)] + mpePressure_ * 0.35f, 0.0f, 1.0f);
+        rPatch.brightness      = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsBrightness)], 0.0f, 1.0f);
         rPatch.damping         = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsDamping)],    0.0f, 0.998f);
         rPatch.position        = std::clamp(finalDestParams_[static_cast<size_t>(Dest::RingsPosition)],   0.02f, 0.98f);
         // When Exciter is bypassed, boost internal strike so Rings always sounds immediately from MIDI
@@ -214,8 +229,11 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
         ? 1.0f
         : std::clamp(ampEnvVal * 0.85f + (rings_.getRmsEnergy() > 0.0005f ? 0.45f * (gateOpen_ ? 1.0f : ampEnvVal + 0.35f) : 0.0f), 0.0f, 1.25f);
 
+    const float levelStep = (finalDestParams_[static_cast<size_t>(Dest::Level)] - level_) / static_cast<float>(numSamples);
+
     float blockEnergy = 0.0f;
     for (size_t i = 0; i < numSamples; ++i) {
+        level_ += levelStep;
         float vL = 0.0f;
         float vR = 0.0f;
 
@@ -226,6 +244,9 @@ bool SynthVoice::renderSubBlock(const VoiceContextParams& ctx,
             vL = (ringsOdd[i] * (1.0f - directMix * 0.3f) + excitationIn[i] * directMix * 0.85f) * panL * voiceVca;
             vR = (ringsEven[i] * (1.0f - directMix * 0.3f) + excitationIn[i] * directMix * 0.85f) * panR * voiceVca;
         }
+
+        vL *= level_;
+        vR *= level_;
 
         if (ctx.cloudsBypass) {
             dryBusL[i] += vL;

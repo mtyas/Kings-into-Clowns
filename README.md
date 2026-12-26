@@ -31,9 +31,11 @@ It can also be an effect: feed your track's audio in and let it excite the reson
 - **The tides** — 3 LFOs (free or locked to the host tempo), 3 ADSR envelopes, and the
   **Loom**, a generative sequencer with *déjà vu* memory that can play melodies into the voice,
   the body, both, or only keep its rhythm.
+- **Your playing, routed** — velocity, mod wheel, aftertouch, slide, pitch bend, the key and a random value per
+  note can each move any dial or the loudness, and you can see what each one does.
 - **Live everything** — a large animated canvas drawn from the audio itself, modulation you can
   *see* orbiting each dial, drag-and-drop modulation, a routing list that works both ways
-  (*where does this tide flow?* / *what moves this dial?*).
+  (*what does LFO 1 move?* / *what moves this dial?*).
 - **Dials that speak plainly** — every value in percent, semitones, Hz, seconds or dB. Click its name to
   type one, and drag an LFO's own picture to make it quicker or slower.
 - **Play it from the screen** — click the ember to breathe a note, click the rings to strum,
@@ -44,7 +46,7 @@ It can also be an effect: feed your track's audio in and let it excite the reson
   sounds dropped into the sky, tempo-locked and reversed grains, a drawable Loom with scales and
   MIDI out, a morph pad between four patches, Scala and MTS-ESP tunings, your own wavetables and
   string tunings, and separate outputs.
-- **Patches with poems** — every patch carries a line of verse; a searchable library,
+- **A searchable library** — categories, favourites, last used and random,
   import / export, MIDI learn, undo / redo, resizable window.
 
 <p align="center">
@@ -67,7 +69,7 @@ Standalone, and AU on macOS — are on the
 <td><img src="docs/images/loom-and-freeze.png" alt="The Loom weaving while the sky is frozen"></td>
 </tr>
 <tr>
-<td align="center"><i>touch a dial to see the tides that move it</i></td>
+<td align="center"><i>click a dial to see what moves it</i></td>
 <td align="center"><i>the Loom weaving under a frozen sky</i></td>
 </tr>
 <tr>

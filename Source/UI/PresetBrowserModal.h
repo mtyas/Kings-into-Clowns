@@ -21,30 +21,30 @@ public:
         presetListBox_.setOutlineThickness(0);
         addAndMakeVisible(presetListBox_);
 
-        searchEditor_.setTextToShowWhenEmpty("search by name, category or line of verse", Palette::kFaint);
-        searchEditor_.setFont(Fonts::serif(14.0f, true));
+        searchEditor_.setTextToShowWhenEmpty("Search by name, category or description", Palette::kFaint);
+        searchEditor_.setFont(Fonts::sans(15.0f));
         searchEditor_.setIndents(12, 7);
         searchEditor_.onTextChange = [this]() { rebuildFilteredList(); };
         searchEditor_.onEscapeKey = [this]() { setVisible(false); };
         addAndMakeVisible(searchEditor_);
 
-        saveNameEditor_.setTextToShowWhenEmpty("a name for it", Palette::kFaint);
-        saveNameEditor_.setFont(Fonts::sans(13.0f));
+        saveNameEditor_.setTextToShowWhenEmpty("Name", Palette::kFaint);
+        saveNameEditor_.setFont(Fonts::sans(14.0f));
         saveNameEditor_.setIndents(12, 7);
         addAndMakeVisible(saveNameEditor_);
 
-        poemEditor_.setTextToShowWhenEmpty("a line of verse", Palette::kFaint);
-        poemEditor_.setFont(Fonts::serif(13.0f, true));
+        poemEditor_.setTextToShowWhenEmpty("Description", Palette::kFaint);
+        poemEditor_.setFont(Fonts::sans(13.5f));
         poemEditor_.setIndents(12, 7);
         addAndMakeVisible(poemEditor_);
 
-        saveBtn_.setButtonText("Keep");
+        saveBtn_.setButtonText("Save");
         saveBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kJade);
         saveBtn_.setToggleState(true, juce::dontSendNotification);
         saveBtn_.onClick = [this]() { saveCurrent(); };
         addAndMakeVisible(saveBtn_);
 
-        deleteBtn_.setButtonText("Let go");
+        deleteBtn_.setButtonText("Delete");
         deleteBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kCoral);
         deleteBtn_.setTooltip("Moves this patch of yours to the bin");
         deleteBtn_.onClick = [this]() {
@@ -161,14 +161,14 @@ public:
         Draw::card(g, card, 18.0f);
 
         auto head = cardBounds_.reduced(26, 18).removeFromTop(40);
-        g.setFont(Fonts::serif(24.0f, true));
+        g.setFont(Fonts::sans(24.0f));
         g.setColour(Palette::kMoon);
-        g.drawText("the library", head.removeFromLeft(220), juce::Justification::centredLeft);
+        g.drawText("Presets", head.removeFromLeft(220), juce::Justification::centredLeft);
 
         if (const auto* cur = presetManager_.getCurrentPreset()) {
-            g.setFont(Fonts::serif(13.0f, true));
+            g.setFont(Fonts::sans(13.5f));
             g.setColour(Palette::kGold.withAlpha(0.9f));
-            g.drawText("now playing:  " + cur->name, head, juce::Justification::centredRight);
+            g.drawText("Playing: " + cur->name, head, juce::Justification::centredRight);
         }
     }
 
@@ -258,16 +258,16 @@ private:
 
         auto text = row.reduced(16.0f, 5.0f).withLeft(row.getX() + kStarWidth);
         auto meta = text.removeFromRight(170.0f);
-        g.setFont(Fonts::sans(14.0f, rowIsSelected));
+        g.setFont(Fonts::sans(14.5f, rowIsSelected));
         g.setColour(Palette::kMoon);
         g.drawText(p.name, text.removeFromTop(text.getHeight() * 0.52f), juce::Justification::bottomLeft);
-        g.setFont(Fonts::serif(12.0f, true));
+        g.setFont(Fonts::sans(13.5f));
         g.setColour(Palette::kMist);
         g.drawText(p.poemLine, text, juce::Justification::topLeft, true);
 
-        g.setFont(Fonts::caps(8.5f));
+        g.setFont(Fonts::sans(12.0f));
         g.setColour(p.isFactory ? Palette::kFaint : Palette::kJade);
-        g.drawText((p.category + (p.isFactory ? "" : "  -  yours")).toUpperCase(), meta, juce::Justification::centredRight);
+        g.drawText((p.category + (p.isFactory ? "" : "  (yours)")), meta, juce::Justification::centredRight);
     }
 
     void listBoxItemClicked(int row, const juce::MouseEvent& e) override {

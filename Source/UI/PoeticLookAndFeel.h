@@ -14,9 +14,9 @@ namespace Palette {
     inline const juce::Colour kEdgeSoft  { 0x17FFFFFF };
 
     inline const juce::Colour kMoon      { 0xFFF1EBDD }; // primary text
-    inline const juce::Colour kMist      { 0xFFB4B1C8 }; // secondary text
-    inline const juce::Colour kFaint     { 0xFF8F8DA8 }; // captions
-    inline const juce::Colour kAsh       { 0xFF62617A }; // bypassed
+    inline const juce::Colour kMist      { 0xFFCAC8D9 }; // secondary text
+    inline const juce::Colour kFaint     { 0xFFA8A6BD }; // captions
+    inline const juce::Colour kAsh       { 0xFF74738C }; // bypassed
 
     inline const juce::Colour kEmber     { 0xFFF3A66F }; // I.  the breath (voice / exciter)
     inline const juce::Colour kCoral     { 0xFFE9765F };
@@ -28,9 +28,8 @@ namespace Palette {
 }
 
 namespace Fonts {
-    juce::Font serif(float height, bool italic = false);   // the poetic voice: titles, values, poems
-    juce::Font sans(float height, bool bold = false);      // UI text
-    juce::Font caps(float height, bool bold = false);      // spaced capitals for labels
+    juce::Font sans(float height, bool bold = false); // everything there is to read, never under 12 points
+    juce::Font logo(float height);                    // the plugin's own name, and nothing else
 }
 
 namespace Draw {

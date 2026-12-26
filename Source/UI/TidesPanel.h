@@ -19,25 +19,35 @@ namespace Tides {
     inline bool isLfo(int i) { return i >= 0 && i < 3; }
     inline bool isEnv(int i) { return i >= 3 && i < 6; }
     inline bool isLoom(int i) { return i == 6; }
+    inline bool isPlaying(int i) { return i > 6; }
+    inline bool isUnipolar(int i) { return !ric::mod::isBipolar(static_cast<ric::mod::Source>(i)); }
 
     inline juce::Colour colour(int i) {
         if (isLfo(i)) return Palette::kGold;
         if (isEnv(i)) return Palette::kRose;
-        return Palette::kIris;
+        return isLoom(i) ? Palette::kIris : Palette::kPearl;
     }
 
     inline juce::String title(int i) {
-        static const char* kTitles[kCount] = { "LFO 1", "LFO 2", "LFO 3", "ENV 1", "ENV 2", "ENV 3", "LOOM" };
-        return kTitles[std::clamp(i, 0, kCount - 1)];
+        const auto name = ric::mod::getSourceName(static_cast<ric::mod::Source>(std::clamp(i, 0, kCount - 1)));
+        return name == "LOOM" ? juce::String("Loom") : name;
     }
 
-    inline juce::String poem(int i) {
-        static const char* kPoems[kCount] = {
-            "a slow swell", "a second current", "the undertow",
-            "the shape of each note", "a passing gust", "a long exhale",
-            "chance, remembered"
+    // What it is, in a line or two
+    inline juce::String about(int i) {
+        static const char* const kAbout[kCount] = {
+            "A slow swell", "A second current", "The undertow",
+            "The loudness of each note", "Follows each note", "Follows each note",
+            "A pattern that plays by itself",
+            "How hard the key is struck. It already drives the strike of the body: the dial sets how much.",
+            "The modulation wheel of your keyboard (MIDI controller 1).",
+            "How hard you press a key once it is down. Each note has its own if your keyboard sends it.",
+            "Sliding along a key on an MPE keyboard (MIDI controller 74).",
+            "The pitch wheel, down and up. The dials set how many semitones it bends; what you add here comes on top.",
+            "Where the key lies: nothing at middle C, more above it, less below.",
+            "A different value for every note, up or down.",
         };
-        return kPoems[std::clamp(i, 0, kCount - 1)];
+        return kAbout[std::clamp(i, 0, kCount - 1)];
     }
 
     inline void drawShapeIcon(juce::Graphics& g, int shape, juce::Rectangle<float> r, float thickness) {
@@ -70,7 +80,7 @@ public:
     std::function<void(int)> onSelect;
 
     explicit TideChip(int index) : index_(index) {
-        setTooltip("Drag " + Tides::title(index) + " onto a dial to let it move with the tide");
+        setTooltip("Drag " + Tides::title(index) + " onto a dial to connect it, or click it to see and edit what it moves");
         setMouseCursor(juce::MouseCursor::DraggingHandCursor);
     }
 
@@ -95,7 +105,8 @@ public:
         g.drawRoundedRectangle(r, 10.0f, selected_ ? 1.3f : 1.0f);
 
         // Live trace of the tide's recent past
-        auto trace = r.reduced(8.0f, 7.0f).removeFromRight(r.getWidth() * 0.34f);
+        if (Tides::isPlaying(index_)) { paintPlaying(g, r, col); return; }
+        auto trace = r.reduced(8.0f, 7.0f).withTrimmedTop(6.0f).removeFromRight(r.getWidth() * 0.27f);
         juce::Path p;
         const bool unipolar = Tides::isEnv(index_);
         for (int i = 0; i < Tides::kHistory; ++i) {
@@ -110,21 +121,40 @@ public:
         const auto last = p.getCurrentPosition();
         Draw::glow(g, last, 6.0f, col, 0.8f);
 
-        auto text = r.reduced(10.0f, 5.0f);
+        auto text = r.reduced(9.0f, 3.0f);
         g.setColour(Palette::kMoon);
-        g.setFont(Fonts::caps(10.0f, true));
-        g.drawText(Tides::title(index_), text.removeFromTop(text.getHeight() * 0.5f), juce::Justification::bottomLeft);
+        g.setFont(Fonts::sans(12.0f, true));
+        g.drawText(Tides::title(index_), text.removeFromTop(text.getHeight() * 0.5f), juce::Justification::centredLeft);
         g.setColour(Palette::kMist);
-        g.setFont(Fonts::serif(12.0f, true));
-        g.drawText(subtitle_, text.withWidth(r.getWidth() * 0.64f), juce::Justification::topLeft);
+        g.setFont(Fonts::sans(12.5f));
+        g.drawText(subtitle_, text.withWidth(r.getWidth() * 0.68f), juce::Justification::centredLeft);
+        paintRoutes(g, r, col);
+    }
 
-        if (routes_ > 0) {
-            // tiny dots: how many dials this tide is moving
-            for (int i = 0; i < std::min(routes_, 6); ++i) {
-                g.setColour(col.withAlpha(0.9f));
-                g.fillEllipse(r.getX() + 10.0f + static_cast<float>(i) * 6.0f, r.getY() + 5.0f, 3.0f, 3.0f);
-            }
-        }
+    // The player's own controllers: a name and a bar with their present value
+    void paintPlaying(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour col) {
+        g.setColour(Palette::kMoon);
+        g.setFont(Fonts::sans(13.0f, true));
+        g.drawText(Tides::title(index_), r.reduced(9.0f, 0.0f).withTrimmedBottom(6.0f), juce::Justification::centredLeft);
+        const auto bar = r.reduced(9.0f, 0.0f).withTop(r.getBottom() - 8.0f).withHeight(3.0f);
+        g.setColour(Palette::kEdge);
+        g.fillRoundedRectangle(bar, 1.5f);
+        const float v = std::clamp(history_[static_cast<size_t>((write_ + Tides::kHistory - 1) % Tides::kHistory)], -1.0f, 1.0f);
+        const float from = Tides::isUnipolar(index_) ? 0.0f : 0.5f, to = Tides::isUnipolar(index_) ? v : 0.5f + 0.5f * v;
+        g.setColour(col);
+        g.fillRoundedRectangle(bar.getX() + std::min(from, to) * bar.getWidth(), bar.getY(), std::max(3.0f, std::abs(to - from) * bar.getWidth()), 3.0f, 1.5f);
+        paintRoutes(g, r, col);
+    }
+
+    // How many dials it moves
+    void paintRoutes(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour col) {
+        if (routes_ <= 0) return;
+        const auto badge = juce::Rectangle<float>(r.getRight() - 17.0f, r.getY() - 1.0f, 17.0f, 15.0f);
+        g.setColour(Palette::kDusk);
+        g.fillRoundedRectangle(badge, 7.0f);
+        g.setColour(col);
+        g.setFont(Fonts::sans(12.0f, true));
+        g.drawText(juce::String(routes_), badge, juce::Justification::centred);
     }
 
     void mouseEnter(const juce::MouseEvent&) override { repaint(); }
@@ -227,6 +257,12 @@ public:
     }
 
     void setColour(juce::Colour c) { colour_ = c; }
+    // LFOs can be dragged; what the player does is only shown
+    void setKind(bool draggable, bool unipolar) {
+        unipolar_ = unipolar;
+        setMouseCursor(draggable ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+        setTooltip(draggable ? "Drag sideways to make it quicker or slower. Hold Shift for small steps, double-click to reset" : "");
+    }
     void setHistory(const std::array<float, Tides::kHistory>& h, int write) { history_ = h; write_ = write; repaint(); }
 
     void paint(juce::Graphics& g) override {
@@ -238,18 +274,19 @@ public:
         r = r.reduced(10.0f, 10.0f);
 
         g.setColour(Palette::kEdgeSoft);
-        g.drawHorizontalLine(static_cast<int>(r.getCentreY()), r.getX(), r.getRight());
+        const float zero = unipolar_ ? r.getBottom() : r.getCentreY(), reach = unipolar_ ? r.getHeight() : r.getHeight() * 0.5f;
+        g.drawHorizontalLine(static_cast<int>(zero), r.getX(), r.getRight());
 
         juce::Path p;
         for (int i = 0; i < Tides::kHistory; ++i) {
             const float v = std::clamp(history_[static_cast<size_t>((write_ + i) % Tides::kHistory)], -1.0f, 1.0f);
             const juce::Point<float> pt(r.getX() + r.getWidth() * static_cast<float>(i) / (Tides::kHistory - 1),
-                                        r.getCentreY() - v * r.getHeight() * 0.5f);
+                                        zero - v * reach);
             if (i == 0) p.startNewSubPath(pt); else p.lineTo(pt);
         }
         juce::Path fill(p);
-        fill.lineTo(r.getRight(), r.getCentreY());
-        fill.lineTo(r.getX(), r.getCentreY());
+        fill.lineTo(r.getRight(), zero);
+        fill.lineTo(r.getX(), zero);
         fill.closeSubPath();
         g.setColour(colour_.withAlpha(0.10f));
         g.fillPath(fill);
@@ -260,7 +297,7 @@ public:
         g.setColour(Palette::kMoon);
         g.fillEllipse(last.x - 2.0f, last.y - 2.0f, 4.0f, 4.0f);
         if (dragged_ != nullptr) {
-            g.setFont(Fonts::serif(13.0f, true));
+            g.setFont(Fonts::sans(13.5f));
             g.drawText(dragged_->getCurrentValueAsText(), getLocalBounds().reduced(10, 5), juce::Justification::topLeft);
         }
     }
@@ -269,6 +306,7 @@ private:
     juce::RangedAudioParameter* dragged_ = nullptr;
     float lastX_ = 0.0f, at_ = 0.0f;
     juce::Colour colour_ = Palette::kGold;
+    bool unipolar_ = false;
     std::array<float, Tides::kHistory> history_{};
     int write_ = 0;
 };
@@ -330,7 +368,7 @@ public:
             g.fillEllipse(c.x - 3.0f, c.y - 3.0f, 6.0f, 6.0f);
         }
 
-        g.setFont(Fonts::caps(10.0f));
+        g.setFont(Fonts::sans(12.0f));
         g.setColour(Palette::kFaint);
         static const char* const names[] = { "A", "D", "S", "R" };
         for (size_t i = 0; i < 4; ++i)
@@ -339,7 +377,7 @@ public:
         // The point under the mouse says what it is set to
         if (const int shown = dragHandle_ >= 0 ? dragHandle_ : hoverHandle_; shown >= 0) {
             const auto text = [this](size_t i) { return params_[i]->getCurrentValueAsText(); };
-            g.setFont(Fonts::serif(13.0f, true));
+            g.setFont(Fonts::sans(13.5f));
             g.setColour(Palette::kMoon);
             g.drawText(shown == 0 ? "Attack " + text(0) : (shown == 1 ? "Decay " + text(1) + ", sustain " + text(2) : "Release " + text(3)),
                        r.reduced(12.0f, 5.0f), juce::Justification::topRight);
@@ -494,9 +532,9 @@ public:
         }
 
         if (!on) {
-            g.setFont(Fonts::serif(12.5f, true));
+            g.setFont(Fonts::sans(13.5f));
             g.setColour(Palette::kMist);
-            g.drawText("the loom is resting", r, juce::Justification::centredBottom);
+            g.drawText("The loom is off", r, juce::Justification::centredBottom);
         }
     }
 
@@ -507,73 +545,76 @@ private:
 };
 
 //==============================================================================
-// Where the selected tide flows: drag a row to change depth, click the cross to let it go
+// One line per connection: drag it sideways for the depth, click the cross to disconnect
 class RoutingList : public juce::Component {
 public:
+    static constexpr int kRow = 28;
     explicit RoutingList(ric::mod::ModMatrix& m) : matrix_(m) {}
+    std::function<juce::String(ric::mod::Dest)> nameOf;
 
-    // Two ways to read the matrix: a tide and the dials it moves, or a dial and the tides moving it
+    // Two ways to read the matrix: a source and the dials it moves, or a dial and the sources moving it
     void setSource(int src) { source_ = src; destMode_ = false; rebuild(); }
     void setDest(ric::mod::Dest d) { dest_ = d; destMode_ = true; rebuild(); }
     bool isDestMode() const noexcept { return destMode_; }
     ric::mod::Dest getDest() const noexcept { return dest_; }
+    juce::String destName(ric::mod::Dest d) const { return nameOf ? nameOf(d) : ric::mod::getDestName(d); }
 
     void refreshIfChanged() {
         if (matrix_.getVersion() != seenVersion_) rebuild();
+    }
+    void fit() {
+        if (auto* v = findParentComponentOfClass<juce::Viewport>())
+            setSize(v->getWidth() - (getRouteCount() * kRow > v->getHeight() ? v->getScrollBarThickness() : 0), std::max(v->getHeight(), getRouteCount() * kRow));
     }
 
     int getRouteCount() const noexcept { return static_cast<int>(rows_.size()); }
 
     void paint(juce::Graphics& g) override {
-        auto r = getLocalBounds().toFloat();
         if (rows_.empty()) {
-            g.setFont(Fonts::serif(13.0f, true));
+            g.setFont(Fonts::sans(14.0f));
             g.setColour(Palette::kMist);
-            const juce::String text = destMode_
-                ? "Nothing moves " + ric::mod::getDestName(dest_) + " yet.\nDrag a tide onto the dial\nto set it in motion."
-                : juce::String("This tide moves nothing yet.\nDrag its chip onto a dial,\nor press touch to tune.");
-            g.drawFittedText(text, r.reduced(8.0f).toNearestInt(), juce::Justification::centred, 3);
+            g.drawFittedText(destMode_ ? "Nothing moves this dial.\nAdd a source below."
+                                       : Tides::title(source_) + " moves nothing.\nAdd a destination below, or drag\nits name onto a dial.",
+                             getLocalBounds().reduced(8), juce::Justification::centred, 3);
             return;
         }
         for (size_t i = 0; i < rows_.size(); ++i) {
             const auto row = rowBounds(static_cast<int>(i));
-            if (row.getBottom() > r.getBottom()) break;
             const auto& route = rows_[i];
             const auto col = Tides::colour(static_cast<int>(route.source));
             const bool hot = static_cast<int>(i) == hoverRow_ || static_cast<int>(i) == dragRow_;
 
-            g.setColour(juce::Colours::white.withAlpha(hot ? 0.06f : 0.025f));
+            g.setColour(juce::Colours::white.withAlpha(hot ? 0.08f : 0.035f));
             g.fillRoundedRectangle(row, 6.0f);
 
             // depth bar from the centre
-            auto bar = juce::Rectangle<float>(row.getX() + 112.0f, row.getCentreY() - 2.0f, row.getWidth() - 112.0f - 82.0f, 4.0f);
-            g.setColour(Palette::kEdgeSoft);
-            g.fillRoundedRectangle(bar, 2.0f);
+            const auto bar = juce::Rectangle<float>(row.getX() + kName, row.getCentreY() - 3.0f, row.getWidth() - kName - 86.0f, 6.0f);
+            g.setColour(Palette::kEdge);
+            g.fillRoundedRectangle(bar, 3.0f);
             const float cx = bar.getCentreX();
-            const float span = route.amount * bar.getWidth() * 0.5f;
-            g.setColour(col.withAlpha(0.9f));
-            g.fillRoundedRectangle(std::min(cx, cx + span), bar.getY(), std::max(2.0f, std::abs(span)), bar.getHeight(), 2.0f);
-
-            g.setFont(Fonts::sans(12.0f));
-            g.setColour(Palette::kMoon);
-            g.drawText(destMode_ ? ric::mod::getSourceName(route.source) : ric::mod::getDestName(route.dest),
-                       row.reduced(10.0f, 0.0f).withWidth(100.0f), juce::Justification::centredLeft);
-            const int pct = static_cast<int>(std::round(route.amount * 100.0f));
-            g.setFont(Fonts::serif(12.0f, true));
+            const float span = std::clamp(route.amount * (ric::mod::isPitchDestination(route.dest) ? 2.0f : 1.0f), -1.0f, 1.0f) * bar.getWidth() * 0.5f;
             g.setColour(col);
-            g.drawText((pct > 0 ? "+" : "") + juce::String(pct) + "%",
-                       juce::Rectangle<float>(row.getRight() - 74.0f, row.getY(), 44.0f, row.getHeight()), juce::Justification::centredRight);
+            g.fillRoundedRectangle(std::min(cx, cx + span), bar.getY(), std::max(3.0f, std::abs(span)), bar.getHeight(), 3.0f);
 
-            // let go
+            g.setFont(Fonts::sans(14.0f));
+            g.setColour(Palette::kMoon);
+            g.drawFittedText(destMode_ ? Tides::title(static_cast<int>(route.source)) : destName(route.dest),
+                             row.reduced(9.0f, 0.0f).withWidth(kName - 16.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+            g.setColour(col);
+            g.drawText(ric::mod::depthText(route.dest, route.amount),
+                       juce::Rectangle<float>(row.getRight() - 84.0f, row.getY(), 58.0f, row.getHeight()), juce::Justification::centredRight);
+
             const auto x = closeBounds(row);
             g.setColour(hot ? Palette::kMoon : Palette::kFaint);
-            g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), 1.2f);
-            g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), 1.2f);
+            g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), 1.5f);
+            g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), 1.5f);
         }
     }
 
     void mouseMove(const juce::MouseEvent& e) override {
         const int r = rowAt(e.position);
+        setMouseCursor(r < 0 ? juce::MouseCursor::NormalCursor : closeBounds(rowBounds(r)).expanded(6.0f).contains(e.position) ? juce::MouseCursor::PointingHandCursor
+                                                                                                                               : juce::MouseCursor::LeftRightResizeCursor);
         if (r != hoverRow_) { hoverRow_ = r; repaint(); }
     }
     void mouseExit(const juce::MouseEvent&) override { hoverRow_ = -1; repaint(); }
@@ -581,36 +622,39 @@ public:
     void mouseDown(const juce::MouseEvent& e) override {
         const int r = rowAt(e.position);
         if (r < 0) return;
-        const auto& route = rows_[static_cast<size_t>(r)];
-        if (closeBounds(rowBounds(r)).expanded(5.0f).contains(e.position)) {
+        const auto route = rows_[static_cast<size_t>(r)];
+        if (closeBounds(rowBounds(r)).expanded(6.0f).contains(e.position)) {
             matrix_.assignOrUpdateConnection(route.source, route.dest, 0.0f);
             rebuild();
             return;
         }
         dragRow_ = r;
-        dragStartAmount_ = route.amount;
+        lastX_ = e.position.x;
     }
 
     void mouseDrag(const juce::MouseEvent& e) override {
         if (dragRow_ < 0 || dragRow_ >= static_cast<int>(rows_.size())) return;
         auto& route = rows_[static_cast<size_t>(dragRow_)];
-        const float amt = std::clamp(dragStartAmount_ + static_cast<float>(e.getDistanceFromDragStartX()) / 120.0f, -1.0f, 1.0f);
+        const float speed = (ric::mod::isPitchDestination(route.dest) ? 0.25f : 1.0f) * (e.mods.isShiftDown() ? 0.2f : 1.0f);
+        dragged_ = std::clamp((dragging_ ? dragged_ : route.amount) + (e.position.x - lastX_) / 130.0f * speed, -1.0f, 1.0f);
+        dragging_ = true;
+        lastX_ = e.position.x;
         // keep the row alive while dragging through zero
-        const float safe = std::abs(amt) < 0.006f ? (amt < 0.0f ? -0.006f : 0.006f) : amt;
-        matrix_.assignOrUpdateConnection(route.source, route.dest, safe);
-        route.amount = safe;
+        route.amount = std::abs(dragged_) < 0.006f ? (dragged_ < 0.0f ? -0.006f : 0.006f) : dragged_;
+        matrix_.assignOrUpdateConnection(route.source, route.dest, route.amount);
         seenVersion_ = matrix_.getVersion();
         repaint();
     }
 
-    void mouseUp(const juce::MouseEvent&) override { dragRow_ = -1; }
+    void mouseUp(const juce::MouseEvent&) override { dragRow_ = -1; dragging_ = false; }
 
 private:
+    static constexpr float kName = 138.0f;
     juce::Rectangle<float> rowBounds(int i) const {
-        return { 0.0f, static_cast<float>(i) * 24.0f, static_cast<float>(getWidth()), 21.0f };
+        return { 0.0f, static_cast<float>(i * kRow), static_cast<float>(getWidth()), static_cast<float>(kRow - 3) };
     }
     static juce::Rectangle<float> closeBounds(juce::Rectangle<float> row) {
-        return { row.getRight() - 20.0f, row.getCentreY() - 3.5f, 7.0f, 7.0f };
+        return { row.getRight() - 18.0f, row.getCentreY() - 4.0f, 8.0f, 8.0f };
     }
     int rowAt(juce::Point<float> p) const {
         for (size_t i = 0; i < rows_.size(); ++i)
@@ -628,6 +672,9 @@ private:
         std::sort(rows_.begin(), rows_.end(), [this](const auto& a, const auto& b) {
             return destMode_ ? a.source < b.source : a.dest < b.dest;
         });
+        dragRow_ = -1;
+        dragging_ = false;
+        fit();
         repaint();
     }
 
@@ -639,13 +686,16 @@ private:
     std::vector<ric::mod::ModSlot> rows_;
     int hoverRow_ = -1;
     int dragRow_ = -1;
-    float dragStartAmount_ = 0.0f;
+    bool dragging_ = false;
+    float lastX_ = 0.0f, dragged_ = 0.0f;
 };
 
 //==============================================================================
 class TidesPanel : public juce::Component {
 public:
-    std::function<void(std::optional<ric::mod::Source>)> onAssignModeChanged;
+    std::function<void(int)> onSelected;                             // another source was chosen
+    std::function<void(std::optional<ric::mod::Source>)> onPick;     // wait for one click on a dial, or stop waiting
+    std::function<juce::String(ric::mod::Dest)> nameOf;              // what the window calls a destination now
     std::function<void()> onRoutingChanged;
 
     TidesPanel(juce::AudioProcessorValueTreeState& apvts,
@@ -752,19 +802,34 @@ public:
         }
 
         // Routing
-        addAndMakeVisible(routing_);
-        touchBtn_.setClickingTogglesState(true);
-        touchBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kRose);
-        touchBtn_.setTooltip("While lit, dragging any dial up or down sets how far this tide moves it");
-        touchBtn_.onClick = [this]() { notifyAssignMode(); };
-        addAndMakeVisible(touchBtn_);
-        stillBtn_.setTooltip("Disconnect this tide from every dial");
-        stillBtn_.onClick = [this]() {
+        strikeKnob_ = std::make_unique<PoeticKnob>(apvts, ID::velocityToStrike, "To strike", Palette::kPearl, KnobTier::Medium, std::nullopt, nullptr, &midiLearn);
+        strikeKnob_->setTooltipText("How much a harder key strikes the body harder. At nothing every note strikes alike");
+        bendKnob_ = std::make_unique<PoeticKnob>(apvts, ID::bendRange, "Range", Palette::kPearl, KnobTier::Medium, std::nullopt, nullptr, &midiLearn);
+        bendKnob_->setTooltipText("Pitch bend range in semitones, for ordinary keyboards");
+        mpeBendKnob_ = std::make_unique<PoeticKnob>(apvts, ID::mpeBendRange, "MPE range", Palette::kPearl, KnobTier::Medium, std::nullopt, nullptr, &midiLearn);
+        mpeBendKnob_->setTooltipText("Pitch bend range of single notes, on MIDI channels 2 to 16");
+        for (auto* k : { strikeKnob_.get(), bendKnob_.get(), mpeBendKnob_.get() }) addChildComponent(*k);
+
+        // Routing
+        routing_.nameOf = [this](ric::mod::Dest d) { return nameOf ? nameOf(d) : ric::mod::getDestName(d); };
+        routingView_.setViewedComponent(&routing_, false);
+        routingView_.setScrollBarsShown(true, false);
+        routingView_.setScrollBarThickness(9);
+        addAndMakeVisible(routingView_);
+        addBtn_.onClick = [this]() { showAddMenu(); };
+        addAndMakeVisible(addBtn_);
+        pickBtn_.setTooltip("Then click the dial this should move. One click, and dials turn as usual again. Esc cancels");
+        pickBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kRose);
+        pickBtn_.onClick = [this]() {
+            if (onPick) onPick(picking_ ? std::nullopt : std::optional<ric::mod::Source>(static_cast<ric::mod::Source>(selected_)));
+        };
+        addAndMakeVisible(pickBtn_);
+        clearBtn_.onClick = [this]() {
             if (routing_.isDestMode()) matrix_.clearConnectionsForDest(routing_.getDest());
             else matrix_.clearConnectionsForSource(static_cast<ric::mod::Source>(selected_));
             if (onRoutingChanged) onRoutingChanged();
         };
-        addAndMakeVisible(stillBtn_);
+        addAndMakeVisible(clearBtn_);
 
         select(0);
     }
@@ -776,7 +841,50 @@ public:
         for (auto& p : lfoPages_) out.push_back(p.rate.get());
         for (auto& p : envPages_) for (auto& k : p.knobs) out.push_back(k.get());
         for (auto& k : loomKnobs_) out.push_back(k.get());
+        for (auto* k : { strikeKnob_.get(), bendKnob_.get(), mpeBendKnob_.get() }) out.push_back(k);
         return out;
+    }
+
+    void setPicking(bool on) {
+        picking_ = on;
+        pickBtn_.setToggleState(on, juce::dontSendNotification);
+        pickBtn_.setButtonText(on ? "Click a dial..." : "Pick a dial");
+        repaint();
+    }
+
+    // Everything the shown source can move, or everything that can move the shown dial. Ticked ones are connected
+    juce::PopupMenu makeAddMenu() {
+        using namespace ric::mod;
+        juce::PopupMenu menu;
+        const auto add = [&](Source s, Dest d, const juce::String& text) {
+            const bool on = std::abs(matrix_.getConnectionAmount(s, d)) >= 0.005f;
+            menu.addItem(text, true, on, [safe = juce::Component::SafePointer<TidesPanel>(this), s, d, on] {
+                if (safe == nullptr) return;
+                safe->matrix_.assignOrUpdateConnection(s, d, on ? 0.0f : defaultDepth(d));
+                safe->refreshRouting();
+                if (safe->onRoutingChanged) safe->onRoutingChanged();
+            });
+        };
+        if (routing_.isDestMode()) {
+            for (int i = 0; i < Tides::kCount; ++i) {
+                if (i == static_cast<int>(Source::Velocity)) menu.addSeparator();
+                add(static_cast<Source>(i), routing_.getDest(), Tides::title(i));
+            }
+            return menu;
+        }
+        const auto s = static_cast<Source>(selected_);
+        const auto stage = [&](const char* name, Dest from, Dest to) {
+            menu.addSectionHeader(name);
+            for (int d = static_cast<int>(from); d <= static_cast<int>(to); ++d)
+                add(s, static_cast<Dest>(d), routing_.destName(static_cast<Dest>(d)).fromFirstOccurrenceOf(": ", false, false));
+        };
+        stage("Voice & exciter", Dest::OscTune, Dest::DirectMix);
+        add(s, Dest::Level, "Loudness of the note");
+        menu.addColumnBreak();
+        stage("Resonator", Dest::RingsStructure, Dest::RingsTune);
+        menu.addColumnBreak();
+        stage("Clouds & space", Dest::CloudsPosition, Dest::CloudsDryWet);
+        return menu;
     }
 
     void select(int idx) {
@@ -790,8 +898,11 @@ public:
             lfoPages_[i].sync->setVisible(vis);
             lfoPages_[i].division->setVisible(vis);
         }
-        trace_.setVisible(Tides::isLfo(selected_));
+        trace_.setVisible(Tides::isLfo(selected_) || Tides::isPlaying(selected_));
         trace_.setColour(Tides::colour(selected_));
+        trace_.setKind(Tides::isLfo(selected_), Tides::isUnipolar(selected_));
+        strikeKnob_->setVisible(selected_ == static_cast<int>(ric::mod::Source::Velocity));
+        for (auto* k : { bendKnob_.get(), mpeBendKnob_.get() }) k->setVisible(selected_ == static_cast<int>(ric::mod::Source::Bend));
 
         for (size_t i = 0; i < 3; ++i) {
             const bool vis = static_cast<int>(i) + 3 == selected_;
@@ -808,9 +919,7 @@ public:
         for (auto& k : loomKnobs_) k->setVisible(loom);
 
         routing_.setSource(selected_);
-        stillBtn_.setTooltip("Disconnect this tide from every dial");
-        touchBtn_.setColour(juce::TextButton::buttonOnColourId, Tides::colour(selected_));
-        notifyAssignMode();
+        if (onSelected) onSelected(selected_);
         resized();
         repaint();
     }
@@ -823,7 +932,7 @@ public:
         }
         historyWrite_ = (historyWrite_ + 1) % Tides::kHistory;
 
-        if (Tides::isLfo(selected_))
+        if (Tides::isLfo(selected_) || Tides::isPlaying(selected_))
             trace_.setHistory(history_[static_cast<size_t>(selected_)], historyWrite_);
         if (Tides::isEnv(selected_))
             envPages_[static_cast<size_t>(selected_ - 3)].view->setLiveLevel(snap.modSourceValues[static_cast<size_t>(selected_)]);
@@ -837,68 +946,66 @@ public:
     void refreshRouting() {
         if (routing_.isDestMode()) routing_.setDest(routing_.getDest());
         else routing_.setSource(selected_);
+        resized();
     }
 
-    // A dial was touched: list the tides that move it
+    // A dial was touched: list what moves it
     void focusDestination(ric::mod::Dest d) {
         if (routing_.isDestMode() && routing_.getDest() == d) return;
         routing_.setDest(d);
-        stillBtn_.setTooltip("Disconnect every tide from " + ric::mod::getDestName(d));
+        resized();
         repaint();
     }
 
     void paint(juce::Graphics& g) override {
         Draw::card(g, getLocalBounds().toFloat());
-        auto head = getLocalBounds().reduced(18, 0).removeFromTop(34);
-        g.setFont(Fonts::serif(17.0f, true));
+        auto head = getLocalBounds().reduced(18, 0).removeFromTop(kHead).withTrimmedRight(routingWidth() + 30);
+        g.setFont(Fonts::sans(16.0f, true));
         g.setColour(Palette::kMoon);
-        g.drawText("the tides", head.removeFromLeft(90), juce::Justification::centredLeft);
-        if (touchBtn_.getToggleState()) {
-            // Touch mode must be impossible to forget
-            g.setFont(Fonts::caps(9.5f, true));
-            g.setColour(Palette::kRose);
-            g.drawText("TOUCH IS ON  -  DRAG ANY GLOWING DIAL UP OR DOWN TO SET HOW FAR " + Tides::title(selected_)
-                           + " MOVES IT  -  PRESS TOUCH AGAIN TO FINISH",
-                       head.withTrimmedRight(routingWidth() + 30), juce::Justification::centredLeft);
-            g.setColour(Palette::kRose.withAlpha(0.7f));
-            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.8f), 14.0f, 1.6f);
-        } else {
-            g.setFont(Fonts::caps(10.0f));
-            g.setColour(Palette::kFaint);
-            g.drawText("MODULATION  -  DRAG A TIDE ONTO ANY DIAL", head, juce::Justification::centredLeft);
-        }
+        g.drawText("Modulation", head.removeFromLeft(104), juce::Justification::centredLeft);
+        g.setFont(Fonts::sans(14.0f));
+        g.setColour(picking_ ? Palette::kRose : Palette::kFaint);
+        g.drawText(picking_ ? "Click the dial " + Tides::title(selected_) + " should move. Esc cancels"
+                            : juce::String("Click a source to edit it, or drag it onto a dial. The lower row is your playing"),
+                   head, juce::Justification::centredLeft);
 
-        // Selected tide's poem above its editor
-        g.setFont(Fonts::serif(12.5f, true));
-        g.setColour(Tides::colour(selected_).withAlpha(0.85f));
-        g.drawText(Tides::title(selected_) + "  -  " + Tides::poem(selected_), editorArea().withHeight(16).translated(0, -18),
-                   juce::Justification::centredLeft);
+        auto ed = editorArea();
+        g.setFont(Fonts::sans(14.0f, true));
+        g.setColour(Tides::colour(selected_));
+        auto line = ed.withHeight(18).translated(0, -20);
+        g.drawText(Tides::title(selected_), line.removeFromLeft(96), juce::Justification::centredLeft);
+        g.setFont(Fonts::sans(14.0f));
+        g.setColour(Palette::kMist);
+        if (!Tides::isPlaying(selected_)) g.drawText(Tides::about(selected_), line, juce::Justification::centredLeft);
+        else g.drawFittedText(Tides::about(selected_), ed.withTrimmedLeft(338).withWidth(selected_ == static_cast<int>(ric::mod::Source::Bend) ? 290 : 380), juce::Justification::centredLeft, 4, 1.0f);
 
         // Routing column header
         const auto rc = routingArea();
         g.setColour(Palette::kEdgeSoft);
-        g.drawVerticalLine(rc.getX() - 12, static_cast<float>(rc.getY() - 30), static_cast<float>(getHeight() - 14));
-        g.setFont(Fonts::caps(10.0f, true));
-        g.setColour(Palette::kMist);
-        g.drawText(routing_.isDestMode() ? "WHAT MOVES " + ric::mod::getDestName(routing_.getDest()).toUpperCase()
-                                         : juce::String("WHERE IT FLOWS"),
-                   rc.withHeight(14).translated(0, -22).withTrimmedRight(140), juce::Justification::centredLeft);
+        g.drawVerticalLine(rc.getX() - 12, 14.0f, static_cast<float>(getHeight() - 14));
+        g.setFont(Fonts::sans(15.0f, true));
+        g.setColour(Palette::kMoon);
+        g.drawFittedText(routing_.isDestMode() ? "What moves " + routing_.destName(routing_.getDest()) : "What " + Tides::title(selected_) + " moves",
+                         juce::Rectangle<int>(rc.getX(), 0, rc.getWidth() - 100, kHead), juce::Justification::centredLeft, 1, 0.8f);
     }
 
     void resized() override {
-        auto area = getLocalBounds().reduced(16, 0);
-        area.removeFromTop(34);
-        auto chipRow = area.removeFromTop(44).withTrimmedRight(routingWidth() + 24);
-        const int chipW = (chipRow.getWidth() - 6 * 8) / Tides::kCount;
+        const int chipArea = getWidth() - 32 - routingWidth() - 24, gap = 8;
+        const int chipW = (chipArea - 6 * gap) / 7;
         for (int i = 0; i < Tides::kCount; ++i)
-            chips_[static_cast<size_t>(i)]->setBounds(chipRow.getX() + i * (chipW + 8), chipRow.getY(), chipW, chipRow.getHeight());
+            chips_[static_cast<size_t>(i)]->setBounds(16 + (i % 7) * (chipW + gap), i < 7 ? kHead : kHead + 44, chipW, i < 7 ? 40 : 30);
 
         const auto rc = routingArea();
-        auto buttons = rc.withHeight(24).translated(0, -30).withTrimmedLeft(rc.getWidth() - 132);
-        touchBtn_.setBounds(buttons.removeFromLeft(66));
-        buttons.removeFromLeft(6);
-        stillBtn_.setBounds(buttons);
-        routing_.setBounds(rc);
+        const bool dial = routing_.isDestMode();
+        clearBtn_.setBounds(rc.getRight() - 88, 5, 88, 24);
+        clearBtn_.setTooltip(dial ? "Disconnect everything that moves this dial" : "Disconnect this source from every dial");
+        auto below = rc.withTop(rc.getBottom() - 28);
+        addBtn_.setButtonText(dial ? "Add a source..." : "Add a destination...");
+        addBtn_.setBounds(dial ? below : below.removeFromLeft(below.getWidth() - 124));
+        pickBtn_.setVisible(!dial);
+        pickBtn_.setBounds(below.withTrimmedLeft(6));
+        routingView_.setBounds(rc.withTrimmedBottom(34));
+        routing_.fit();
 
         auto ed = editorArea();
         if (Tides::isLfo(selected_)) {
@@ -918,6 +1025,11 @@ public:
             page.view->setBounds(ed.removeFromLeft(320));
             ed.removeFromLeft(14);
             for (auto& k : page.knobs) k->setBounds(ed.removeFromLeft(72));
+        } else if (Tides::isPlaying(selected_)) {
+            trace_.setBounds(ed.removeFromLeft(320));
+            strikeKnob_->setBounds(ed.removeFromRight(100));
+            mpeBendKnob_->setBounds(strikeKnob_->getBounds());
+            bendKnob_->setBounds(ed.removeFromRight(90));
         } else {
             loomView_.setBounds(ed.removeFromLeft(270));
             ed.removeFromLeft(12);
@@ -947,22 +1059,21 @@ private:
     };
     struct EnvPage { std::unique_ptr<EnvelopeView> view; std::array<std::unique_ptr<PoeticKnob>, 4> knobs; };
 
-    static int routingWidth() { return 300; }
+    static constexpr int kHead = 34;
+    static int routingWidth() { return 350; }
 
     juce::Rectangle<int> routingArea() const {
-        return { getWidth() - 16 - routingWidth(), 70, routingWidth(), getHeight() - 70 - 12 };
+        return { getWidth() - 16 - routingWidth(), kHead, routingWidth(), getHeight() - kHead - 10 };
     }
 
     juce::Rectangle<int> editorArea() const {
-        return { 16, 104, getWidth() - 32 - routingWidth() - 24, getHeight() - 104 - 8 };
+        return { 16, 134, getWidth() - 32 - routingWidth() - 24, getHeight() - 134 - 8 };
     }
 
-    void notifyAssignMode() {
-        repaint();
-        if (onAssignModeChanged)
-            onAssignModeChanged(touchBtn_.getToggleState()
-                                    ? std::optional<ric::mod::Source>(static_cast<ric::mod::Source>(selected_))
-                                    : std::nullopt);
+    void showAddMenu() {
+        auto menu = makeAddMenu();
+        menu.setLookAndFeel(&getLookAndFeel());
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&addBtn_));
     }
 
     void updateChipSubtitles() {
@@ -981,11 +1092,11 @@ private:
                 + (synced ? kLfoDivisionNames[div] : juce::String(rate, rate < 1.0f ? 2 : 1) + " Hz"));
             lfoPages_[static_cast<size_t>(i)].rate->setDimmed(synced);
         }
-        chips_[3]->setSubtitle("amp & gate");
+        chips_[3]->setSubtitle("loudness");
         chips_[4]->setSubtitle("per note");
         chips_[5]->setSubtitle("per note");
         const bool loomOn = apvts_.getRawParameterValue(ID::marblesEnable)->load() > 0.5f;
-        chips_[6]->setSubtitle(loomOn ? "weaving" : "resting");
+        chips_[6]->setSubtitle(loomOn ? "playing" : "off");
 
         std::array<int, Tides::kCount> counts{};
         for (const auto& s : matrix_.getSlots())
@@ -1016,9 +1127,12 @@ private:
     LoomView loomView_;
     std::array<std::unique_ptr<PoeticKnob>, 6> loomKnobs_;
 
+    std::unique_ptr<PoeticKnob> strikeKnob_, bendKnob_, mpeBendKnob_;
+
     RoutingList routing_;
-    juce::TextButton touchBtn_{ "Touch" };
-    juce::TextButton stillBtn_{ "Still" };
+    juce::Viewport routingView_;
+    juce::TextButton addBtn_, pickBtn_{ "Pick a dial" }, clearBtn_{ "Clear all" };
+    bool picking_ = false;
 };
 
 } // namespace ric::ui
