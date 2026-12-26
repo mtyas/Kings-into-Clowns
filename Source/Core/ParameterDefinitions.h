@@ -108,6 +108,8 @@ namespace ID {
     inline constexpr const char* bendRange        = "bend_range";        // semitones
     inline constexpr const char* mpeBendRange     = "mpe_bend_range";    // semitones, channels 2-16
 
+    inline constexpr const char* velocityToStrike = "velocity_to_strike"; // 0..1, 1 = as before 0.79
+
     // How the player is set up, not part of a patch
     inline bool isSetup(const juce::String& id) { return id == bendRange || id == mpeBendRange || id == loomMidiOut; }
 }

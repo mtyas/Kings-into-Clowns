@@ -16,17 +16,12 @@ static juce::String sansName() {
 #endif
 }
 
-juce::Font serif(float height, bool italic) {
-    return juce::Font(juce::FontOptions("Georgia", height, italic ? juce::Font::italic : juce::Font::plain));
-}
-
 juce::Font sans(float height, bool bold) {
     return juce::Font(juce::FontOptions(sansName(), height, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-juce::Font caps(float height, bool bold) {
-    return juce::Font(juce::FontOptions(sansName(), height, bold ? juce::Font::bold : juce::Font::plain)
-                          .withKerningFactor(0.14f));
+juce::Font logo(float height) {
+    return juce::Font(juce::FontOptions("Georgia", height, juce::Font::plain));
 }
 
 } // namespace Fonts
@@ -202,26 +197,16 @@ void PoeticLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         g.fillEllipse(moon.x - 2.4f, moon.y - 2.4f, 4.8f, 4.8f);
     }
 
-    // 5. Modulation assignment: the selected tide's depth as an inner rose arc
+    // 5. Waiting to be picked as a destination
     if (isAssignTarget && !dimmed) {
         const float pulse = props.getWithDefault("assignPulse", 0.5f);
         Draw::glow(g, centre, radius, Palette::kRose, 0.18f + 0.22f * pulse + (hovered ? 0.2f : 0.0f));
         g.setColour(Palette::kRose.withAlpha(0.45f + 0.45f * pulse));
         g.drawEllipse(centre.x - radius * 0.985f, centre.y - radius * 0.985f, radius * 1.97f, radius * 1.97f, 1.6f);
-        const float innerR = radius * 0.71f;
-        g.setColour(Palette::kRose.withAlpha(hovered ? 0.8f : 0.5f));
-        g.drawEllipse(centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f, 1.2f);
-        const float depth = props.getWithDefault("assignDepth", 0.0f);
-        if (std::abs(depth) > 0.004f) {
-            const float targetAngle = rotaryStartAngle + std::clamp(sliderPos + depth, 0.0f, 1.0f) * span;
-            g.setColour(Palette::kRose);
-            g.strokePath(arcPath(innerR, angle, targetAngle),
-                         juce::PathStrokeType(stroke + 0.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
     }
 
     // 6. The cap: a small dark stone, lit from above
-    const float bodyR = radius * (isAssignTarget ? 0.58f : 0.62f);
+    const float bodyR = radius * 0.62f;
     g.setColour(juce::Colours::black.withAlpha(0.45f));
     g.fillEllipse(centre.x - bodyR, centre.y - bodyR + 2.5f, bodyR * 2.0f, bodyR * 2.0f);
     juce::ColourGradient cap(Palette::kPanelHi.brighter(hovered ? 0.22f : 0.12f), centre.x - bodyR * 0.5f, centre.y - bodyR,
@@ -268,7 +253,7 @@ void PoeticLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, b
 }
 
 juce::Font PoeticLookAndFeel::getComboBoxFont(juce::ComboBox& box) {
-    return Fonts::sans(std::min(13.0f, static_cast<float>(box.getHeight()) * 0.52f));
+    return Fonts::sans(std::min(14.0f, static_cast<float>(box.getHeight()) * 0.55f));
 }
 
 void PoeticLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label) {
@@ -329,7 +314,7 @@ void PoeticLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectang
 
 void PoeticLookAndFeel::drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area,
                                                    const juce::String& sectionName) {
-    g.setFont(Fonts::serif(13.0f, true));
+    g.setFont(Fonts::sans(13.5f));
     g.setColour(Palette::kGold.withAlpha(0.85f));
     g.drawFittedText(sectionName, area.reduced(12, 0), juce::Justification::bottomLeft, 1);
 }
@@ -366,11 +351,11 @@ void PoeticLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     g.setFont(getTextButtonFont(button, button.getHeight()));
     g.setColour(on ? Palette::kMoon : (isHighlighted ? Palette::kMoon : Palette::kMist));
     if (!button.isEnabled()) g.setColour(Palette::kFaint.withAlpha(0.6f));
-    g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(8, 0), juce::Justification::centred, 1);
+    g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(6, 0), juce::Justification::centred, 1);
 }
 
 juce::Font PoeticLookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
-    return Fonts::caps(std::min(11.5f, static_cast<float>(buttonHeight) * 0.46f), true);
+    return Fonts::sans(std::min(13.5f, static_cast<float>(buttonHeight) * 0.56f), true);
 }
 
 //==============================================================================
@@ -381,13 +366,13 @@ void PoeticLookAndFeel::drawTooltip(juce::Graphics& g, const juce::String& text,
     g.setColour(Palette::kGold.withAlpha(0.35f));
     g.drawRoundedRectangle(r.reduced(0.5f), 8.0f, 1.0f);
     g.setColour(Palette::kMoon);
-    g.setFont(Fonts::serif(13.5f, true));
+    g.setFont(Fonts::sans(13.5f));
     g.drawFittedText(text, r.reduced(12.0f, 6.0f).toNearestInt(), juce::Justification::centredLeft, 3);
 }
 
 juce::Rectangle<int> PoeticLookAndFeel::getTooltipBounds(const juce::String& tipText, juce::Point<int> screenPos,
                                                          juce::Rectangle<int> parentArea) {
-    const auto font = Fonts::serif(13.5f, true);
+    const auto font = Fonts::sans(13.5f);
     const int textW = juce::GlyphArrangement::getStringWidthInt(font, tipText);
     const int w = std::min(340, textW + 28);
     const int lines = std::max(1, (textW + 27) / 316 + 1);

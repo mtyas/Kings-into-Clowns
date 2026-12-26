@@ -2,11 +2,22 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "FactoryPresets.h"
 #include "ParameterDefinitions.h"
+#include "PresetKeys.h"
 #include <functional>
 #include "../DSP/Modulation/ModMatrix.h"
 #include <vector>
 
 namespace ric::core {
+
+/** Moves a file to the bin. On Linux, JUCE does so only if there is a bin, and an account that never threw anything away has none yet */
+inline bool moveToBin(const juce::File& file)
+{
+   #if JUCE_LINUX
+    if (! juce::File("~/.Trash").isDirectory())
+        juce::File("~/.local/share/Trash/files").createDirectory();
+   #endif
+    return file.moveToTrash();
+}
 
 class PresetManager {
 public:
@@ -17,10 +28,6 @@ public:
                   ric::mod::ModMatrix& modMatrix,
                   juce::UndoManager& undoManager)
         : apvts_(apvts), modMatrix_(modMatrix), undoManager_(undoManager) {
-        userPresetDir_ = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                             .getChildFile("mtyas")
-                             .getChildFile("KingsIntoClowns")
-                             .getChildFile("Presets");
         if (!userPresetDir_.exists()) {
             userPresetDir_.createDirectory();
             // Bring along patches saved under the plugin's former name
@@ -32,7 +39,40 @@ public:
         rescanPresets();
     }
 
+    // The groups of the library: everything, favourites, last used, your own, or a category.
+    // The arrows and Random stay within the chosen one
+    static constexpr const char* kEverything = "All";
+    static constexpr const char* kFavourites = "Favourites";
+    static constexpr const char* kLastUsed = "Last used";
+    static constexpr const char* kOwn = "User";
+
+    template <typename Patch> static juce::String keyOf(const Patch& p) { return p.category + "/" + p.name; }
+
+    std::vector<int> listed(const juce::String& group) const { // in the order shown
+        std::vector<int> out;
+        if (group == kLastUsed) {
+            for (const auto& key : recent_.get())
+                for (size_t i = 0; i < presets_.size(); ++i)
+                    if (keyOf(presets_[i]) == key) { out.push_back(static_cast<int>(i)); break; }
+            return out;
+        }
+        for (size_t i = 0; i < presets_.size(); ++i) {
+            const auto& p = presets_[i];
+            if (group == kEverything || (group == kOwn && !p.isFactory) || (group == kFavourites && favourites_.contains(keyOf(p)))
+                || p.category.equalsIgnoreCase(group))
+                out.push_back(static_cast<int>(i));
+        }
+        return out;
+    }
+    const juce::String& getGroup() const noexcept { return group_; }
+    void setGroup(const juce::String& g) { group_ = g; }
+
+    bool isFavourite(int index) const { return favourites_.contains(keyOf(presets_[static_cast<size_t>(index)])); }
+    void toggleFavourite(int index) { favourites_.toggle(keyOf(presets_[static_cast<size_t>(index)])); }
+
     void rescanPresets() {
+        favourites_.read(); // another window may have changed them
+        recent_.read();
         presets_ = ric::presets::getFactoryPresets();
 
         if (userPresetDir_.isDirectory()) {
@@ -92,11 +132,12 @@ public:
 
     static constexpr int kInitIndex = -1;
 
-    // The blank Init patch: plain settings, no modulation
+    // The blank Init patch: plain settings, no tides
     void loadInit() {
         currentIndex_ = kInitIndex;
         applyValues(initPreset_);
         modMatrix_.clearAll();
+        modMatrix_.addDefaultPlaying();
         if (loadExtras) loadExtras(nullptr);
     }
 
@@ -107,6 +148,7 @@ public:
         currentIndex_ = std::clamp(index, 0, static_cast<int>(presets_.size()) - 1);
         const auto& preset = presets_[static_cast<size_t>(currentIndex_)];
         applyValues(preset);
+        recent_.toFront(keyOf(preset));
 
         if (!preset.isFactory && preset.userFile.existsAsFile()) {
             if (auto xml = juce::XmlDocument::parse(preset.userFile)) {
@@ -143,18 +185,18 @@ private:
 
 public:
 
-    void stepPreset(int delta, const juce::String& categoryFilter = "All") {
-        if (presets_.empty()) return;
-        const int n = static_cast<int>(presets_.size());
-        // From Init, "next" is the first patch and "previous" the last
-        int idx = currentIndex_ == kInitIndex ? (delta > 0 ? -1 : 0) : currentIndex_;
-        for (int attempt = 0; attempt < n; ++attempt) {
-            idx = (idx + delta + n) % n;
-            if (categoryFilter == "All" || presets_[static_cast<size_t>(idx)].category == categoryFilter) {
-                loadPreset(idx);
-                return;
-            }
-        }
+    // The next or previous patch of the group. From Init, "next" is its first patch and "previous" its last
+    void stepPreset(int delta) {
+        const auto shown = shownOrAll();
+        const auto order = recent_.get(); // stepping through the last used ones leaves their order alone
+        const int current = currentIndex_ == kInitIndex && delta < 0 ? static_cast<int>(presets_.size()) : currentIndex_;
+        if (const int i = PresetKeys::step(shown, current, delta); i >= 0) loadPreset(i);
+        if (group_ == kLastUsed)
+            for (int i = order.size(); --i >= 0;) recent_.toFront(order[i]);
+    }
+
+    void loadRandomPreset() {
+        if (const int i = PresetKeys::random(shownOrAll(), currentIndex_); i >= 0) loadPreset(i);
     }
 
     bool saveUserPreset(const juce::String& name, const juce::String& category, const juce::String& poemLine) {
@@ -168,6 +210,7 @@ public:
         for (size_t i = 0; i < presets_.size(); ++i) {
             if (presets_[i].userFile == targetFile) {
                 currentIndex_ = static_cast<int>(i);
+                recent_.toFront(keyOf(presets_[i]));
                 break;
             }
         }
@@ -217,14 +260,42 @@ public:
     bool deleteCurrentUserPreset() {
         const auto* p = getCurrentPreset();
         if (!p || p->isFactory || !p->userFile.existsAsFile()) return false;
-        p->userFile.deleteFile();
+        const auto key = keyOf(*p);
+        if (!moveToBin(p->userFile)) return false;
+        recent_.rename(key, {});
+        favourites_.rename(key, {});
         rescanPresets();
         loadPreset(std::max(0, currentIndex_ - 1));
         return true;
     }
 
+    // A new name and category for one of your own patches. The star goes along
+    bool renameCurrentUserPreset(const juce::String& newName, const juce::String& newCategory) {
+        const auto* p = getCurrentPreset();
+        if (!p || p->isFactory || newName.trim().isEmpty() || !p->userFile.existsAsFile()) return false;
+        const auto target = userPresetDir_.getChildFile(juce::File::createLegalFileName(newName.trim()) + kPresetExtension);
+        const auto old = p->userFile;
+        if (target != old && target.existsAsFile()) return false; // that name is another patch's
+        auto xml = juce::XmlDocument::parse(old);
+        if (xml == nullptr) return false;
+        xml->setAttribute("name", newName.trim());
+        xml->setAttribute("category", newCategory.trim().isEmpty() ? juce::String(kOwn) : newCategory.trim());
+        if (!xml->writeTo(target)) return false;
+        const auto oldKey = keyOf(*p);
+        if (target != old) old.deleteFile();
+        rescanPresets();
+        for (size_t i = 0; i < presets_.size(); ++i)
+            if (presets_[i].userFile == target) {
+                currentIndex_ = static_cast<int>(i);
+                recent_.rename(oldKey, keyOf(presets_[i]));
+                favourites_.rename(oldKey, keyOf(presets_[i]));
+            }
+        return true;
+    }
+
     void saveModMatrixToXml(juce::XmlElement* modXml) const {
         if (!modXml) return;
+        modXml->setAttribute("playing", true); // the controllers' routes are among them
         const auto slots = modMatrix_.getSlots();
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!slots[i].enabled && std::abs(slots[i].amount) < 0.0001f) continue;
@@ -250,13 +321,24 @@ public:
                 modMatrix_.setSlot(static_cast<size_t>(idx), src, dst, amt, en);
             }
         }
+        // Before they could be changed, the wheel, slide and aftertouch always did these
+        if (!modXml->getBoolAttribute("playing", false)) modMatrix_.addDefaultPlaying();
     }
 
 private:
+    std::vector<int> shownOrAll() const {
+        auto shown = listed(group_);
+        return shown.empty() ? listed(kEverything) : shown;
+    }
+
     juce::AudioProcessorValueTreeState& apvts_;
     ric::mod::ModMatrix& modMatrix_;
     juce::UndoManager& undoManager_;
-    juce::File userPresetDir_;
+    juce::File userPresetDir_ = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                                    .getChildFile("mtyas").getChildFile("KingsIntoClowns").getChildFile("Presets");
+    PresetKeys favourites_{ userPresetDir_.getChildFile("favourites.txt") };
+    PresetKeys recent_{ userPresetDir_.getChildFile("last used.txt") };
+    juce::String group_ = kEverything;
     std::vector<ric::presets::FactoryPreset> presets_;
     juce::StringArray categories_;
     int currentIndex_ = 0;

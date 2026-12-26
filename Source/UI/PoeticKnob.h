@@ -86,7 +86,7 @@ public:
         updateDimming();
     }
 
-    // Touch mode: a slow rose pulse so it is impossible to forget it is on
+    // While one dial is being picked as a destination, all that can be glow
     void setAssignPulse(float pulse) {
         slider_.getProperties().set("assignPulse", pulse);
         slider_.repaint();
@@ -117,21 +117,20 @@ public:
         }
     }
 
-    void setActiveModAssignSource(std::optional<ric::mod::Source> src) {
-        activeAssignSource_ = src;
-        const bool canAssign = activeAssignSource_.has_value() && modDest_.has_value();
-        slider_.getProperties().set("isAssignTarget", canAssign);
-        refreshVisualBadges();
+    // The next click on this dial picks it, once, instead of turning it
+    void setPicking(bool on) {
+        picking_ = on && modDest_.has_value();
+        slider_.getProperties().set("isAssignTarget", picking_);
+        slider_.setMouseCursor(picking_ ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        slider_.repaint();
     }
+    std::function<void(ric::mod::Dest)> onPicked;
+    const juce::String& getLabel() const noexcept { return labelText_; }
 
     void refreshVisualBadges() {
         auto& props = slider_.getProperties();
         if (modMatrix_ && modDest_.has_value()) {
             hasRouting_ = modMatrix_->getTotalDepthForDest(*modDest_) > 0.004f;
-            const float depth = activeAssignSource_.has_value()
-                ? modMatrix_->getConnectionAmount(*activeAssignSource_, *modDest_)
-                : 0.0f;
-            props.set("assignDepth", depth);
         }
 
         if (midiLearn_) {
@@ -159,14 +158,14 @@ public:
         if (srcIdx < 0 || srcIdx >= static_cast<int>(ric::mod::Source::Count)) return;
         const auto src = static_cast<ric::mod::Source>(srcIdx);
         const float existing = modMatrix_->getConnectionAmount(src, *modDest_);
-        modMatrix_->assignOrUpdateConnection(src, *modDest_, std::abs(existing) > 0.004f ? existing : 0.30f);
+        modMatrix_->assignOrUpdateConnection(src, *modDest_, std::abs(existing) > 0.004f ? existing : ric::mod::defaultDepth(*modDest_));
         refreshVisualBadges();
         if (onTideDropped) onTideDropped(src);
     }
 
     // The name below the dial: click it to type a value
     void mouseUp(const juce::MouseEvent& e) override {
-        if (!e.mods.isPopupMenu() && e.getDistanceFromDragStart() < 4 && !activeAssignSource_.has_value()
+        if (!e.mods.isPopupMenu() && e.getDistanceFromDragStart() < 4 && !picking_
             && !(midiLearn_ && midiLearn_->isLearnActive()) && e.y >= getHeight() - labelHeight())
             startTyping();
     }
@@ -177,7 +176,7 @@ public:
         auto* p = apvts_.getParameter(paramId_);
         if (p == nullptr) return;
         typing_ = std::make_unique<juce::TextEditor>();
-        typing_->setFont(Fonts::sans(12.5f));
+        typing_->setFont(Fonts::sans(13.5f));
         typing_->setJustification(juce::Justification::centred);
         typing_->setIndents(2, 0);
         typing_->setBounds(getLocalBounds().removeFromBottom(labelHeight() + 1).withSizeKeepingCentre(std::min(getWidth(), 74), labelHeight() + 1));
@@ -222,26 +221,12 @@ public:
     void paint(juce::Graphics& g) override {
         if (typing_ != nullptr) return;
         auto labelArea = getLocalBounds().removeFromBottom(labelHeight());
-        const bool hovered = hovered_ || slider_.isMouseButtonDown() || isDraggingModDepth_;
+        const bool hovered = hovered_ || slider_.isMouseButtonDown();
 
-        // Assigning a tide: show its depth
-        if (activeAssignSource_.has_value() && modDest_.has_value() && modMatrix_) {
-            const float amt = modMatrix_->getConnectionAmount(*activeAssignSource_, *modDest_);
-            const int pct = static_cast<int>(std::round(amt * 100.0f));
-            if (!unused_) {
-                // name and depth together, so the dials stay recognisable
-                g.setColour(pct != 0 || hovered ? Palette::kRose : Palette::kRose.withAlpha(0.6f));
-                g.setFont(Fonts::caps(tier_ == KnobTier::Hero ? 10.5f : 10.0f, true));
-                g.drawFittedText(labelText_.toUpperCase() + "  " + (pct > 0 ? "+" : "") + juce::String(pct) + "%",
-                                 labelArea, juce::Justification::centredTop, 1);
-                return;
-            }
-        }
-
-        // Hover / drag: the value, in the poetic voice
+        // Hover / drag: the value
         if (hovered && !dimmed_ && !unused_) {
             g.setColour(Palette::kMoon);
-            g.setFont(Fonts::serif(tier_ == KnobTier::Hero ? 14.0f : 13.0f, true));
+            g.setFont(Fonts::sans(tier_ == KnobTier::Hero ? 14.5f : 14.0f));
             juce::String valStr = (apvts_.getParameter(paramId_) != nullptr)
                 ? apvts_.getParameter(paramId_)->getCurrentValueAsText()
                 : juce::String(slider_.getValue(), 2);
@@ -249,9 +234,9 @@ public:
             return;
         }
 
-        g.setColour((dimmed_ || unused_) ? Palette::kAsh : (tier_ == KnobTier::Hero ? Palette::kMoon.withAlpha(0.88f) : Palette::kMist));
-        g.setFont(Fonts::caps(tier_ == KnobTier::Hero ? 10.5f : 10.0f, tier_ == KnobTier::Hero));
-        juce::String text = labelText_.toUpperCase();
+        g.setColour((dimmed_ || unused_) ? Palette::kAsh : (tier_ == KnobTier::Hero ? Palette::kMoon : Palette::kMist));
+        g.setFont(Fonts::sans(tier_ == KnobTier::Hero ? 14.5f : 13.5f, tier_ == KnobTier::Hero));
+        juce::String text = labelText_;
         if (mappedCC_ >= 0) text += "  CC" + juce::String(mappedCC_);
         g.drawFittedText(text, labelArea, juce::Justification::centredTop, 1);
     }
@@ -277,7 +262,7 @@ private:
         repaint();
     }
 
-    int labelHeight() const noexcept { return tier_ == KnobTier::Hero ? 20 : 17; }
+    int labelHeight() const noexcept { return tier_ == KnobTier::Hero ? 22 : 20; }
 
     void setDropHover(bool h) {
         slider_.getProperties().set("dropHover", h);
@@ -285,6 +270,14 @@ private:
     }
 
     bool interceptMouse(const juce::MouseEvent& e, int phase) {
+        if (picking_) {
+            if (phase == 0 && !e.mods.isPopupMenu()) { swallow_ = true; if (onPicked) onPicked(*modDest_); }
+            return true;
+        }
+        if (swallow_) { // the rest of the click that picked it
+            if (phase != 0) { swallow_ = phase != 2; return true; }
+            swallow_ = false;
+        }
         if (phase == 0 && modDest_.has_value() && onFocused) onFocused(*modDest_);
         if (phase == 0 && e.mods.isPopupMenu()) {
             showContextMenu();
@@ -300,39 +293,10 @@ private:
             return true;
         }
 
-        const bool assigning = activeAssignSource_.has_value() && modDest_.has_value() && modMatrix_;
-        if (!assigning) return false;
-
-        switch (phase) {
-            case 0:
-                dragStartModDepth_ = modMatrix_->getConnectionAmount(*activeAssignSource_, *modDest_);
-                isDraggingModDepth_ = true;
-                break;
-            case 1: {
-                const float delta = -static_cast<float>(e.getDistanceFromDragStartY()) / 130.0f;
-                modMatrix_->assignOrUpdateConnection(*activeAssignSource_, *modDest_, std::clamp(dragStartModDepth_ + delta, -1.0f, 1.0f));
-                refreshVisualBadges();
-                break;
-            }
-            case 2:
-                isDraggingModDepth_ = false;
-                break;
-            case 3:
-                modMatrix_->assignOrUpdateConnection(*activeAssignSource_, *modDest_, 0.0f);
-                refreshVisualBadges();
-                break;
-            default: break;
-        }
-        repaint();
-        return true;
+        return false;
     }
 
     void showContextMenu() {
-        static constexpr std::array<ric::mod::Source, 7> kSources = {
-            ric::mod::Source::LFO1, ric::mod::Source::LFO2, ric::mod::Source::LFO3,
-            ric::mod::Source::ENV1, ric::mod::Source::ENV2, ric::mod::Source::ENV3,
-            ric::mod::Source::LOOM
-        };
         static constexpr std::array<float, 6> kDepths = { 0.5f, 0.25f, 0.1f, -0.1f, -0.25f, -0.5f };
 
         juce::PopupMenu menu;
@@ -350,25 +314,27 @@ private:
 
         if (modMatrix_ && modDest_.has_value()) {
             menu.addSeparator();
-            menu.addSectionHeader("Tides");
-            for (size_t i = 0; i < kSources.size(); ++i) {
-                const float curAmt = modMatrix_->getConnectionAmount(kSources[i], *modDest_);
+            menu.addSectionHeader("Moved by");
+            juce::PopupMenu connect;
+            connect.setLookAndFeel(&getLookAndFeel());
+            const float unit = ric::mod::isPitchDestination(*modDest_) ? 0.5f : 1.0f; // an octave, a fifth or so, a step
+            for (int i = 0; i < static_cast<int>(ric::mod::Source::Count); ++i) {
+                const auto source = static_cast<ric::mod::Source>(i);
+                const float curAmt = modMatrix_->getConnectionAmount(source, *modDest_);
+                if (i == static_cast<int>(ric::mod::Source::Velocity)) connect.addSeparator();
+                const bool on = std::abs(curAmt) >= 0.005f;
+                const int baseId = 100 + i * 10;
+                connect.addItem(baseId, ric::mod::getSourceName(source), !on, on);
+                if (!on) continue;
                 juce::PopupMenu sub;
-                const int baseId = 100 + static_cast<int>(i) * 10;
-                for (size_t d = 0; d < kDepths.size(); ++d) {
-                    const int pct = static_cast<int>(kDepths[d] * 100.0f);
-                    sub.addItem(baseId + static_cast<int>(d) + 1, (pct > 0 ? "+" : "") + juce::String(pct) + "%",
-                                true, std::abs(curAmt - kDepths[d]) < 0.005f);
-                }
+                for (size_t d = 0; d < kDepths.size(); ++d)
+                    sub.addItem(baseId + static_cast<int>(d) + 1, ric::mod::depthText(*modDest_, kDepths[d] * unit), true, std::abs(curAmt - kDepths[d] * unit) < 0.005f);
                 sub.addSeparator();
-                sub.addItem(baseId + 9, "Off", true, std::abs(curAmt) < 0.005f);
-
-                juce::String itemLabel = ric::mod::getSourceName(kSources[i]);
-                if (std::abs(curAmt) >= 0.005f)
-                    itemLabel += "   " + juce::String(static_cast<int>(std::round(curAmt * 100.0f))) + "%";
-                menu.addSubMenu(itemLabel, sub, true, nullptr, std::abs(curAmt) >= 0.005f);
+                sub.addItem(baseId + 9, "Disconnect");
+                menu.addSubMenu(ric::mod::getSourceName(source) + "   " + ric::mod::depthText(*modDest_, curAmt), sub);
             }
-            menu.addItem(99, "Still the tides on " + labelText_);
+            menu.addSubMenu("Connect a source", connect);
+            menu.addItem(99, "Disconnect all", hasRouting_);
         }
 
         juce::Component::SafePointer<PoeticKnob> safe(this);
@@ -393,11 +359,12 @@ private:
                                } else if (result >= 100 && self.modMatrix_ && self.modDest_.has_value()) {
                                    const int srcIdx = (result - 100) / 10;
                                    const int act = (result - 100) % 10;
-                                   if (srcIdx >= 0 && srcIdx < static_cast<int>(kSources.size())) {
-                                       const float depth = (act >= 1 && act <= static_cast<int>(kDepths.size()))
-                                           ? kDepths[static_cast<size_t>(act - 1)] : 0.0f;
-                                       self.modMatrix_->assignOrUpdateConnection(kSources[static_cast<size_t>(srcIdx)], *self.modDest_, depth);
-                                   }
+                                   const auto dest = *self.modDest_;
+                                   const float unit = ric::mod::isPitchDestination(dest) ? 0.5f : 1.0f;
+                                   const float depth = act == 0 ? ric::mod::defaultDepth(dest)
+                                                     : act <= static_cast<int>(kDepths.size()) ? kDepths[static_cast<size_t>(act - 1)] * unit : 0.0f;
+                                   if (srcIdx < static_cast<int>(ric::mod::Source::Count))
+                                       self.modMatrix_->assignOrUpdateConnection(static_cast<ric::mod::Source>(srcIdx), dest, depth);
                                }
                                self.refreshVisualBadges();
                            });
@@ -412,14 +379,12 @@ private:
     ric::mod::ModMatrix* modMatrix_ = nullptr;
     ric::core::MidiLearnManager* midiLearn_ = nullptr;
 
-    std::optional<ric::mod::Source> activeAssignSource_;
-    bool isDraggingModDepth_ = false;
+    bool picking_ = false, swallow_ = false;
     bool hasRouting_ = false;
     bool bipolar_ = false;
     bool dimmed_ = false;
     bool unused_ = false;
     bool hovered_ = false;
-    float dragStartModDepth_ = 0.0f;
     int mappedCC_ = -1;
 
     std::unique_ptr<juce::TextEditor> typing_;

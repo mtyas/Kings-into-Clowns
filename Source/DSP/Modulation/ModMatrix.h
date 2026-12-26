@@ -17,8 +17,22 @@ enum class Source : uint8_t {
     ENV2,
     ENV3,
     LOOM,
+    // What the player does. After the seven above: the numbers are in saved projects
+    Velocity,
+    Wheel,
+    Pressure,
+    Slide,
+    Bend,
+    Key,
+    Random,
     Count
 };
+
+inline bool isPlaying(Source s) noexcept { return s >= Source::Velocity && s < Source::Count; }
+// Swings both ways around zero, rather than up from it
+inline bool isBipolar(Source s) noexcept {
+    return s <= Source::LFO3 || s == Source::LOOM || s == Source::Bend || s == Source::Key || s == Source::Random;
+}
 
 enum class Dest : uint8_t {
     // I. Voice & Exciter
@@ -44,6 +58,8 @@ enum class Dest : uint8_t {
     CloudsFeedback,
     CloudsReverb,
     CloudsDryWet,
+    // No dial of its own: how loud each note is
+    Level,
     Count
 };
 
@@ -56,6 +72,13 @@ inline juce::String getSourceName(Source s) {
         case Source::ENV2: return "ENV 2";
         case Source::ENV3: return "ENV 3";
         case Source::LOOM: return "LOOM";
+        case Source::Velocity: return "Velocity";
+        case Source::Wheel:    return "Mod Wheel";
+        case Source::Pressure: return "Aftertouch";
+        case Source::Slide:    return "Slide";
+        case Source::Bend:     return "Pitch Bend";
+        case Source::Key:      return "Key";
+        case Source::Random:   return "Random";
         default:           return "None";
     }
 }
@@ -82,12 +105,22 @@ inline juce::String getDestName(Dest d) {
         case Dest::CloudsFeedback:  return "Feedback";
         case Dest::CloudsReverb:    return "Reverb";
         case Dest::CloudsDryWet:    return "Cloud Mix";
+        case Dest::Level:           return "Loudness";
         default:                    return "None";
     }
 }
 
 inline bool isPitchDestination(Dest d) noexcept {
     return d == Dest::OscTune || d == Dest::RingsTune || d == Dest::CloudsPitch;
+}
+
+// How far a new connection goes: a semitone for pitches, a clear but gentle move for the rest
+inline float defaultDepth(Dest d) noexcept { return isPitchDestination(d) ? 1.0f / 24.0f : (d == Dest::Level ? 0.6f : 0.3f); }
+
+inline juce::String depthText(Dest d, float amount) {
+    const juce::String sign = amount > 0.0f ? "+" : "";
+    return isPitchDestination(d) ? sign + juce::String(amount * 24.0f, 1) + " st"
+                                 : sign + juce::String(static_cast<int>(std::round(amount * 100.0f))) + "%";
 }
 
 struct ModSlot {
@@ -101,7 +134,7 @@ struct ModSlot {
 // while the audio thread evaluates them, without locks and without torn reads.
 class ModMatrix {
 public:
-    static constexpr size_t kMaxSlots = 32;
+    static constexpr size_t kMaxSlots = 64;
     static constexpr size_t kNumSources = static_cast<size_t>(Source::Count);
     static constexpr size_t kNumDests = static_cast<size_t>(Dest::Count);
 
@@ -123,6 +156,14 @@ public:
         setSlot(3, Source::ENV2, Dest::OscTimbre,       0.30f, true);
         setSlot(4, Source::ENV2, Dest::RingsBrightness, 0.25f, true);
         setSlot(5, Source::LOOM, Dest::RingsStructure,  0.25f, true);
+        addDefaultPlaying();
+    }
+
+    // What the controllers have always done, as routes that can be seen and changed
+    void addDefaultPlaying() noexcept {
+        assignOrUpdateConnection(Source::Wheel,    Dest::OscTimbre,       0.35f);
+        assignOrUpdateConnection(Source::Slide,    Dest::OscTimbre,       0.35f);
+        assignOrUpdateConnection(Source::Pressure, Dest::RingsBrightness, 0.35f);
     }
 
     void setSlot(size_t index, Source src, Dest dst, float amount, bool enabled = true) noexcept {
@@ -203,15 +244,23 @@ public:
         for (size_t d = 0; d < kNumDests; ++d) {
             outFinal[d] = baseParams[d] + clapPolyOffsets[d];
         }
+        // Loudness multiplies: at +60% a source at rest takes 60% away, and at full leaves the note whole
+        float level = 1.0f;
 
         for (size_t i = 0; i < kMaxSlots; ++i) {
             const auto slot = getSlot(i);
             if (!slot.enabled) continue;
             const float srcVal = sources[static_cast<size_t>(slot.source)];
+            if (slot.dest == Dest::Level) {
+                const float up = isBipolar(slot.source) ? std::clamp(srcVal * 0.5f + 0.5f, 0.0f, 1.0f) : std::clamp(srcVal, 0.0f, 1.0f);
+                level *= 1.0f - std::abs(slot.amount) * (slot.amount > 0.0f ? 1.0f - up : up);
+                continue;
+            }
             // Pitch destinations span [-24..+24] semitones, so +/-1.0 modulation = +/-24 semitones
             const float scale = isPitchDestination(slot.dest) ? 24.0f : 1.0f;
             outFinal[static_cast<size_t>(slot.dest)] += srcVal * slot.amount * scale;
         }
+        outFinal[static_cast<size_t>(Dest::Level)] = level;
     }
 
 private:

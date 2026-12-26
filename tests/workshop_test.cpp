@@ -2,8 +2,10 @@
 // separate outputs and what is saved with a project.   kings_workshop_test [folder for screenshots]
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "UI/TidesPanel.h"
 #include "ABCompareTest.h"
 #include "UndoTest.h"
+#include "DSP/Wrappers/PlaitsWrapper.h"
 #include <iostream>
 
 namespace {
@@ -486,7 +488,7 @@ void screenshots(const juce::File& folder) {
     Rig r;
     r.p.getPresetManager().loadPreset(0);
     std::unique_ptr<juce::AudioProcessorEditor> editor(r.p.createEditor());
-    editor->setSize(1280, 800);
+    editor->setSize(1280, 820);
     std::function<juce::TextButton*(juce::Component&)> find = [&](juce::Component& c) -> juce::TextButton* {
         if (auto* b = dynamic_cast<juce::TextButton*>(&c); b != nullptr && b->getButtonText() == "Workshop") return b;
         for (auto* child : c.getChildren()) if (auto* found = find(*child)) return found;
@@ -510,6 +512,178 @@ void screenshots(const juce::File& folder) {
     find(*editor)->onClick();
     save("workshop.png");
 }
+void library() {
+    using PM = ric::core::PresetManager;
+    Rig r;
+    auto& pm = r.p.getPresetManager();
+    const auto name = [&] { return pm.getCurrentPreset()->name; };
+    check(pm.saveUserPreset("Test Patch", "Test Shelf", "a line") && pm.listed(PM::kOwn).size() == 1 && pm.listed("Test Shelf").size() == 1
+              && pm.listed(PM::kLastUsed).front() == pm.getCurrentIndex(), "a patch of your own has its shelf and is among the last used");
+    pm.toggleFavourite(pm.getCurrentIndex());
+    check(pm.renameCurrentUserPreset("Test Patch Two", "Other Shelf") && name() == "Test Patch Two" && pm.isFavourite(pm.getCurrentIndex())
+              && pm.listed(PM::kLastUsed).front() == pm.getCurrentIndex() && pm.listed("Test Shelf").empty() && pm.listed("Other Shelf").size() == 1,
+          "renamed and moved, it keeps its star");
+    pm.saveUserPreset("Test Patch", "Test Shelf", "a line");
+    check(!pm.renameCurrentUserPreset("Test Patch Two", "Test Shelf") && name() == "Test Patch", "it can't take another patch's name");
+
+    const auto shelf = pm.getAllPresets()[0].category;
+    const auto inside = pm.listed(shelf);
+    pm.loadInit();
+    pm.setGroup(shelf);
+    bool within = inside.size() > 1;
+    for (size_t i = 0; i <= inside.size(); ++i) { pm.stepPreset(1); within = within && pm.getCurrentIndex() == inside[i % inside.size()]; }
+    pm.loadInit();
+    pm.stepPreset(-1);
+    within = within && pm.getCurrentIndex() == inside.back();
+    for (int i = 0; i < 20; ++i) { const int was = pm.getCurrentIndex(); pm.loadRandomPreset(); within = within && pm.getCurrentIndex() != was && pm.getCurrentPreset()->category == shelf; }
+    check(within, "the arrows and Random stay on the shelf", shelf);
+    pm.setGroup(PM::kLastUsed);
+    const auto order = pm.listed(PM::kLastUsed);
+    bool same = true;
+    for (size_t i = 1; i < order.size(); ++i) { pm.stepPreset(1); same = same && pm.getCurrentIndex() == order[i]; }
+    check(same && pm.listed(PM::kLastUsed) == order, "stepping through the last used patches keeps their order");
+    pm.setGroup(PM::kEverything);
+    for (int own = 2; --own >= 0;) { pm.loadPreset(pm.listed(PM::kOwn).front()); pm.deleteCurrentUserPreset(); }
+    check(pm.listed(PM::kOwn).empty() && pm.listed(PM::kFavourites).empty(), "let go, they leave nothing behind");
+}
+// The second output of the FM voice: a sine an octave below, with no jump in it
+void subOctave() {
+    ric::dsp::PlaitsWrapper w;
+    w.prepare(kRate);
+    ric::dsp::PlaitsPatch patch;
+    patch.engine = 2;
+    patch.note = 57.0f; // 220 Hz
+    patch.harmonics = 0.1f; patch.timbre = 0.0f; patch.morph = 0.5f;
+    juce::AudioBuffer<float> out(2, 48000);
+    w.triggerStrike();
+    for (int at = 0; at < out.getNumSamples(); at += 24) w.renderSubBlock(patch, true, out.getWritePointer(0, at), out.getWritePointer(1, at), 24);
+    const float octaveBelow = tone(out, 110.0, 0.5, 1);
+    float jump = 0.0f;
+    for (int i = 24001; i < out.getNumSamples(); ++i) jump = std::max(jump, std::abs(out.getSample(1, i) - out.getSample(1, i - 1)));
+    check(octaveBelow > 0.05f && octaveBelow > 10.0f * tone(out, 220.0, 0.5, 1) && jump < octaveBelow * 0.03f, "the FM voice's second output is an octave below",
+          juce::String(octaveBelow, 3) + ", largest step " + juce::String(jump, 4));
+}
+// What velocity, the wheel, aftertouch, slide, bend, key and random do
+void playing() {
+    using ric::mod::Source; using ric::mod::Dest;
+    const auto rms = [](const juce::AudioBuffer<float>& b, int from, int n) { return b.getRMSLevel(0, from, n); };
+    const auto send = [](Rig& r, std::vector<juce::MidiMessage> messages, double seconds) {
+        juce::AudioBuffer<float> block(2, kBlock), out(2, static_cast<int>(seconds * kRate) / kBlock * kBlock);
+        for (int at = 0; at < out.getNumSamples(); at += kBlock) {
+            juce::MidiBuffer midi;
+            if (at == 0) for (const auto& m : messages) midi.addEvent(m, 0);
+            block.clear();
+            r.p.processBlock(block, midi);
+            for (int c = 0; c < 2; ++c) out.copyFrom(c, at, block, c, 0, kBlock);
+        }
+        return out;
+    };
+    const auto moved = [&](Source s, std::vector<juce::MidiMessage> before, std::vector<juce::MidiMessage> after, float amount) {
+        Rig r;
+        r.p.getSynthEngine().getModMatrix().clearAll();
+        r.p.getSynthEngine().getModMatrix().assignOrUpdateConnection(s, Dest::OscMorph, amount);
+        r.set("osc_morph", 0.5f);
+        const auto value = [&r] {
+            ric::core::VisualSnapshot snap;
+            r.p.getVisualFifo().popLatest(snap);
+            return snap.modulatedNormalized[static_cast<size_t>(Dest::OscMorph)];
+        };
+        send(r, before, 0.3);
+        const float a = value();
+        send(r, after, 0.3);
+        return value() - a;
+    };
+    using M = juce::MidiMessage;
+    const auto on = M::noteOn(1, 60, 0.4f);
+    const auto near = [](float v, float want) { return std::abs(v - want) < 0.02f; };
+    check(near(moved(Source::Velocity, { on }, { M::noteOff(1, 60), M::noteOn(1, 60, 1.0f) }, 0.4f), 0.24f), "velocity moves what it is sent to");
+    check(near(moved(Source::Wheel, { on }, { M::controllerEvent(1, 1, 127) }, 0.4f), 0.4f), "so does the mod wheel");
+    check(near(moved(Source::Pressure, { on }, { M::channelPressureChange(1, 127) }, 0.4f), 0.4f), "and aftertouch");
+    check(near(moved(Source::Pressure, { on }, { M::aftertouchChange(1, 60, 127) }, 0.4f), 0.4f), "and the aftertouch of a single key");
+    check(near(moved(Source::Slide, { on }, { M::controllerEvent(1, 74, 127) }, 0.4f), 0.4f), "and slide");
+    check(near(moved(Source::Bend, { on }, { M::pitchWheel(1, 0) }, 0.4f), -0.4f), "and the pitch wheel, both ways");
+    check(near(moved(Source::Key, { on }, { M::noteOff(1, 60), M::noteOn(1, 78, 0.4f) }, 0.4f), 0.2f), "and the key played");
+    check(near(moved(Source::Wheel, { on }, { M::controllerEvent(1, 74, 127) }, 0.4f), 0.0f), "the wheel and slide are separate");
+
+    // Loudness: soft notes softer, full ones untouched
+    const auto loud = [&](float velocity, float depth) {
+        Rig r;
+        auto& m = r.p.getSynthEngine().getModMatrix();
+        m.clearAll();
+        r.set("velocity_to_strike", 0.0f); r.set("clouds_bypass", 1.0f);
+        m.assignOrUpdateConnection(Source::Velocity, Dest::Level, depth);
+        return rms(send(r, { M::noteOn(1, 60, velocity) }, 0.5), 4800, 19200);
+    };
+    const float full = loud(1.0f, 0.0f), soft = loud(0.25f, 0.0f), softer = loud(0.25f, 0.8f), same = loud(1.0f, 0.8f);
+    check(std::abs(soft / full - 1.0f) < 0.02f && std::abs(same / full - 1.0f) < 0.02f && std::abs(softer / full - 0.4f) < 0.04f, "velocity can set the loudness",
+          juce::String(softer / full, 2) + " at a quarter velocity");
+
+    // A project from before, when the controllers were wired in and could not be seen
+    {
+        Rig r;
+        auto& m = r.p.getSynthEngine().getModMatrix();
+        m.assignOrUpdateConnection(Source::LFO1, Dest::OscMorph, 0.2f);
+        juce::MemoryBlock data;
+        r.p.getStateInformation(data);
+        auto xml = juce::AudioProcessor::getXmlFromBinary(data.getData(), static_cast<int>(data.getSize()));
+        auto* saved = xml->getChildByName("ModMatrix");
+        saved->removeAttribute("playing");
+        for (int i = saved->getNumChildElements(); --i >= 0;)
+            if (auto* s = saved->getChildElement(i); s->getIntAttribute("src") >= 7) saved->removeChildElement(s, true);
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary(*xml, old);
+        m.clearAll();
+        r.p.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+        check(m.getConnectionAmount(Source::Pressure, Dest::RingsBrightness) == 0.35f && m.getConnectionAmount(Source::Wheel, Dest::OscTimbre) == 0.35f
+                  && m.getConnectionAmount(Source::Slide, Dest::OscTimbre) == 0.35f && m.getConnectionAmount(Source::LFO1, Dest::OscMorph) == 0.2f,
+              "older projects keep what their controllers did");
+        m.clearConnectionsForSource(Source::Pressure);
+        r.p.getStateInformation(data);
+        r.p.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+        check(m.getConnectionAmount(Source::Pressure, Dest::RingsBrightness) == 0.0f && m.getConnectionAmount(Source::Wheel, Dest::OscTimbre) == 0.35f, "a controller set to do nothing stays so");
+    }
+}
+
+// Choosing a destination by clicking it: once, and never by accident
+template <typename T> void collect(juce::Component& c, std::vector<T*>& out) {
+    if (auto* t = dynamic_cast<T*>(&c)) out.push_back(t);
+    for (auto* child : c.getChildren()) collect(*child, out);
+}
+void picking() {
+    using ric::mod::Source; using ric::mod::Dest;
+    Rig r;
+    auto& m = r.p.getSynthEngine().getModMatrix();
+    m.clearAll();
+    std::unique_ptr<juce::AudioProcessorEditor> editor(r.p.createEditor());
+    std::vector<ric::ui::PoeticKnob*> knobs; collect(*editor, knobs);
+    std::vector<ric::ui::TidesPanel*> panels; collect(*editor, panels);
+    const auto knob = [&](const char* id) { for (auto* k : knobs) if (k->getParamId() == id) return k; return static_cast<ric::ui::PoeticKnob*>(nullptr); };
+    const auto drag = [](juce::Slider& s) {
+        const auto now = juce::Time::getCurrentTime();
+        const auto event = [&](float y, bool moved) {
+            return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), { 20.0f, y }, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                    &s, &s, now, { 20.0f, 40.0f }, now, 1, moved);
+        };
+        s.mouseDown(event(40.0f, false)); s.mouseDrag(event(10.0f, true)); s.mouseUp(event(10.0f, true));
+    };
+    const auto routes = [&] { int n = 0; for (const auto& s : m.getSlots()) n += s.enabled ? 1 : 0; return n; };
+    auto& panel = *panels.front();
+    panel.select(static_cast<int>(Source::Velocity));
+    const float before = r.get("osc_timbre");
+    panel.onPick(Source::Velocity);
+    drag(knob("osc_timbre")->getSlider());
+    check(routes() == 1 && std::abs(m.getConnectionAmount(Source::Velocity, Dest::OscTimbre) - 0.3f) < 0.001f && r.get("osc_timbre") == before,
+          "a picked dial is connected, not turned");
+    drag(knob("osc_timbre")->getSlider());
+    drag(knob("rings_damping")->getSlider());
+    check(routes() == 1 && r.get("osc_timbre") != before, "from then on dials turn as usual and connect nothing");
+    panel.onPick(Source::LFO1);
+    panel.select(static_cast<int>(Source::LFO2));
+    drag(knob("osc_morph")->getSlider());
+    check(routes() == 1, "choosing another source stops the picking");
+    panel.select(static_cast<int>(Source::LFO3));
+    check(panel.makeAddMenu().getNumItems() == static_cast<int>(Dest::Count) + 3, "the menu lists every destination", juce::String(panel.makeAddMenu().getNumItems()));
+}
 void compare() { check(testABCompare<KingsIntoClownsProcessor>() == 0, "A and B are two separate versions of the sound"); }
 void undo() { check(testUndoStraightAfterChange<KingsIntoClownsProcessor>() == 0, "undo takes back the change just made"); }
 } // namespace
@@ -518,7 +692,7 @@ int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI init;
     const std::vector<std::pair<const char*, void (*)()>> all {
         { "memory", cloudMemory }, { "grains", grains }, { "tempo", tempoLock }, { "loom", loom }, { "morph", morph }, { "voices", voices },
-        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "compare", compare }, { "undo", undo }
+        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "library", library }, { "octave", subOctave }, { "playing", playing }, { "picking", picking }, { "compare", compare }, { "undo", undo }
     };
     const juce::String only(argc > 1 ? argv[1] : "");
     if (only == "--screenshots" && argc > 2) { screenshots(juce::File(argv[2])); return 0; }

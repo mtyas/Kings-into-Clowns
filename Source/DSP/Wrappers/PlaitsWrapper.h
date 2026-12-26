@@ -213,7 +213,7 @@ private:
         phase1_ += f0;
         if (phase1_ >= 1.0f) phase1_ -= 1.0f;
         phase2_ += f0 * ratio;
-        if (phase2_ >= 1.0f) phase2_ -= 1.0f;
+        phase2_ -= std::floor(phase2_); // the highest ratios can pass a whole turn in one step
 
         const float fb = (m - 0.5f) * 2.8f;
         const float modIndex = t * t * 10.0f * (0.3f + 0.7f * lpgEnv_);
@@ -221,7 +221,10 @@ private:
         prevFmSample_ = modOsc;
 
         main = std::sin((phase1_ + modOsc * modIndex * 0.15f) * stmlib::kTwoPi);
-        aux  = std::sin((phase1_ * 0.5f + modOsc * modIndex * 0.08f) * stmlib::kTwoPi);
+        // An octave below, on a phase of its own: half of phase1_ would jump back at every turn
+        phase3_ += f0 * 0.5f;
+        if (phase3_ >= 1.0f) phase3_ -= 1.0f;
+        aux  = std::sin((phase3_ + modOsc * modIndex * 0.08f) * stmlib::kTwoPi);
     }
 
     void renderFormantSpeech(float f0, float h, float t, float m, float& main, float& aux) noexcept {

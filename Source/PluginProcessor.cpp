@@ -194,6 +194,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KingsIntoClownsProcessor::cr
     addFloat(ID::morphY, "Morph Y", 0.0f, 1.0f, 0.0f, 0.5f);
     layout.push_back(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ ID::bendRange, 1 }, "Pitch Bend Range", 1, 48, 2));
     layout.push_back(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{ ID::mpeBendRange, 1 }, "MPE Bend Range", 1, 96, 12));
+    addFloat(ID::velocityToStrike, "Velocity to Strike", 0.0f, 1.0f, 0.001f, 1.0f);
 
     return { layout.begin(), layout.end() };
 }
@@ -413,6 +414,7 @@ ric::dsp::EngineParameters KingsIntoClownsProcessor::gatherEngineParameters() co
     ep.cloudBeats           = static_cast<double>(beatsFor(raw(Raw::cloudsDivision)));
     ep.bendRange            = raw(Raw::bendRange);
     ep.mpeBendRange         = raw(Raw::mpeBendRange);
+    vc.velocityToStrike     = raw(Raw::velocityToStrike);
     vc.ownChord             = raw(Raw::ownChord) > 0.5f;
     vc.chord                = { raw(Raw::chord2), raw(Raw::chord3), raw(Raw::chord4) };
     ep.marbles.scale        = static_cast<int>(raw(Raw::loomScale));

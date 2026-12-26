@@ -3,13 +3,16 @@
 **Kings into Clowns**, a resonator-and-cloud instrument by mtyas.
 Read the [manual](https://github.com/mtyas/Kings-into-Clowns/blob/main/docs/MANUAL.md).
 
-### New in 0.78
+### New in 0.79
 
-- **A redesigned window**: values in real units that can be typed, clearer captions, and a size saved with the project.
-- **The Workshop**: long cloud memory saved with the project, your own sounds, tempo lock, a drawable Loom, morphing,
-  tunings and wavetables.
-- Favourites in the library, and A/B compare.
-- Fixed: a random crash on load, lost modulation edits and the sustain pedal.
+- **Move any dial** with velocity, the wheels, aftertouch, slide, the key or a random value. Choose the destination from
+  a list or with one click.
+- **Text that is easy to read** everywhere.
+- **Library**: last used, Random, rename, and arrows that stay on the chosen shelf.
+- Fixed: the second output of the FM voice is a true octave below.
+
+Existing projects: the FM voice's sub-octave sounds different. Wheel, slide and aftertouch settings are now routes you can
+see and edit; where a project used wheel and slide together, their effects now add up.
 
 ### Downloads
 

@@ -110,13 +110,17 @@ SynthVoice* SynthEngine::handleNoteOn(int midiNote, float velocity, int16_t chan
     }
 
     v->setNoteOnCounter(++noteCounter_);
-    v->noteOn(midiNote, velocity, channel, clapNoteId, isLegato);
+    v->noteOn(midiNote, velocity, channel, clapNoteId, isLegato, velocityToStrike_);
     v->setPedalHeld(false);
     const auto& cs = channelState(channel);
     const auto& master = channels_[0];
     v->setMpePitchBend(channel > 0 && cs.bendSemis != 0.0f ? cs.bendSemis : master.bendSemis);
-    v->setMpePressure(std::max(cs.pressure, master.pressure));
-    v->setMpeTimbre(std::max(cs.timbre, master.timbre));
+    using ric::mod::Source;
+    v->setPlaying(Source::Pressure, std::max(cs.pressure, master.pressure));
+    v->setPlaying(Source::Slide, std::max(cs.slide, master.slide));
+    v->setPlaying(Source::Wheel, std::max(cs.wheel, master.wheel));
+    v->setPlaying(Source::Bend, channel > 0 && cs.bend != 0.0f ? cs.bend : master.bend);
+    if (!isLegato) v->snapPlaying();
     return v;
 }
 
@@ -155,35 +159,38 @@ void SynthEngine::handleAllNotesOff() noexcept {
     }
 }
 
+void SynthEngine::toVoices(int16_t channel, ric::mod::Source s, float value) noexcept {
+    for (auto& v : voices_)
+        if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0))
+            v.setPlaying(s, value);
+}
+
 void SynthEngine::handleChannelPressure(int16_t channel, float pressure) noexcept {
     channelState(channel).pressure = pressure;
-    for (auto& v : voices_) {
-        if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0)) {
-            v.setMpePressure(pressure);
-        }
-    }
+    toVoices(channel, ric::mod::Source::Pressure, pressure);
 }
 
 void SynthEngine::handleController(int16_t channel, int ccNumber, float normalizedVal) noexcept {
     if (ccNumber == 64) {
         handleSustainPedal(channel, normalizedVal >= 0.5f);
-    } else if (ccNumber == 74 || ccNumber == 1) {
-        channelState(channel).timbre = normalizedVal;
-        for (auto& v : voices_) {
-            if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0)) {
-                v.setMpeTimbre(normalizedVal);
-            }
-        }
+    } else if (ccNumber == 74) {
+        channelState(channel).slide = normalizedVal;
+        toVoices(channel, ric::mod::Source::Slide, normalizedVal);
+    } else if (ccNumber == 1) {
+        channelState(channel).wheel = normalizedVal;
+        toVoices(channel, ric::mod::Source::Wheel, normalizedVal);
     } else if (ccNumber == 123 || ccNumber == 120) {
         handleAllNotesOff();
     }
 }
 
-void SynthEngine::handlePitchWheel(int16_t channel, float pitchBendSemis) noexcept {
-    channelState(channel).bendSemis = pitchBendSemis;
+void SynthEngine::handlePitchWheel(int16_t channel, float normalizedBend, float rangeSemis) noexcept {
+    channelState(channel).bend = normalizedBend;
+    channelState(channel).bendSemis = normalizedBend * rangeSemis;
+    toVoices(channel, ric::mod::Source::Bend, normalizedBend);
     for (auto& v : voices_) {
         if (v.isActive() && (channel < 0 || v.getChannel() == channel || channel == 0)) {
-            v.setMpePitchBend(pitchBendSemis);
+            v.setMpePitchBend(normalizedBend * rangeSemis);
         }
     }
 }
@@ -211,11 +218,11 @@ void SynthEngine::handleClapNoteExpression(int32_t noteId, int16_t channel, int1
                 v.setNoteExpressionTuning(static_cast<float>(value));
                 break;
             case CLAP_NOTE_EXPRESSION_BRIGHTNESS:
-                v.setMpeTimbre(static_cast<float>(value));
+                v.setPlaying(ric::mod::Source::Slide, static_cast<float>(value));
                 break;
             case CLAP_NOTE_EXPRESSION_PRESSURE:
             case CLAP_NOTE_EXPRESSION_VOLUME:
-                v.setMpePressure(static_cast<float>(value));
+                v.setPlaying(ric::mod::Source::Pressure, static_cast<float>(value));
                 break;
             default:
                 break;
@@ -254,6 +261,7 @@ void SynthEngine::renderBlock(juce::AudioBuffer<float>& buffer,
                               ric::core::LockFreeVisualFifo& visualFifo,
                               ric::core::MidiLearnManager* midiLearn) noexcept {
     currentMaxPolyphony_ = params.maxPolyphony;
+    velocityToStrike_ = params.voiceCtx.velocityToStrike;
     const int totalSamples = buffer.getNumSamples();
     if (totalSamples <= 0) return;
 
@@ -313,7 +321,7 @@ void SynthEngine::renderBlock(juce::AudioBuffer<float>& buffer,
             } else if (msg.isPitchWheel()) {
                 const float normBend = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
                 const float bendRange = (ch > 0) ? params.mpeBendRange : params.bendRange;
-                handlePitchWheel(ch, normBend * bendRange);
+                handlePitchWheel(ch, normBend, bendRange);
             }
             ++midiIterator;
         }
@@ -425,6 +433,9 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
     std::array<float, ric::mod::ModMatrix::kNumDests> liveFinalDests{};
     if (leadVoice) {
         liveSources = leadVoice->getModSources();
+        lastVelocity_ = liveSources[static_cast<size_t>(ric::mod::Source::Velocity)];
+        lastKey_      = liveSources[static_cast<size_t>(ric::mod::Source::Key)];
+        lastRandom_   = liveSources[static_cast<size_t>(ric::mod::Source::Random)];
         for (size_t d = 0; d < ric::mod::ModMatrix::kNumDests; ++d) {
             liveFinalDests[d] = leadVoice->getModulatedDest(static_cast<ric::mod::Dest>(d));
         }
@@ -436,6 +447,14 @@ void SynthEngine::renderSubBlockInternal(int startSample, int numSamples,
         liveSources[static_cast<size_t>(ric::mod::Source::ENV2)] = 0.0f;
         liveSources[static_cast<size_t>(ric::mod::Source::ENV3)] = 0.0f;
         liveSources[static_cast<size_t>(ric::mod::Source::LOOM)] = mState.cvX1;
+        const auto& hands = channels_[0];
+        liveSources[static_cast<size_t>(ric::mod::Source::Velocity)] = lastVelocity_;
+        liveSources[static_cast<size_t>(ric::mod::Source::Wheel)]    = hands.wheel;
+        liveSources[static_cast<size_t>(ric::mod::Source::Pressure)] = hands.pressure;
+        liveSources[static_cast<size_t>(ric::mod::Source::Slide)]    = hands.slide;
+        liveSources[static_cast<size_t>(ric::mod::Source::Bend)]     = hands.bend;
+        liveSources[static_cast<size_t>(ric::mod::Source::Key)]      = lastKey_;
+        liveSources[static_cast<size_t>(ric::mod::Source::Random)]   = lastRandom_;
 
         std::array<float, ric::mod::ModMatrix::kNumDests> zeroPoly{};
         modMatrix_.evaluate(liveSources, params.voiceCtx.baseDestParams, zeroPoly, liveFinalDests);

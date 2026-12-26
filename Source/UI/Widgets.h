@@ -117,10 +117,10 @@ public:
             g.fillRoundedRectangle(r, 12.0f);
         }
         g.setColour(Palette::kMoon);
-        g.setFont(Fonts::serif(19.0f));
+        g.setFont(Fonts::sans(19.0f));
         g.drawFittedText(name_, r.removeFromTop(r.getHeight() * 0.55f).toNearestInt(), juce::Justification::centredBottom, 1);
         g.setColour(Palette::kMist.withAlpha(0.9f));
-        g.setFont(Fonts::serif(12.5f, true));
+        g.setFont(Fonts::sans(13.5f));
         g.drawFittedText(poem_, r.toNearestInt(), juce::Justification::centredTop, 1, 0.9f);
     }
 

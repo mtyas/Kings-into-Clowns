@@ -51,7 +51,7 @@ public:
     // MPE & CLAP per-note modulation hooks
     void handleChannelPressure(int16_t channel, float pressure) noexcept;
     void handleController(int16_t channel, int ccNumber, float normalizedVal) noexcept;
-    void handlePitchWheel(int16_t channel, float pitchBendSemis) noexcept;
+    void handlePitchWheel(int16_t channel, float normalizedBend, float rangeSemis) noexcept;
     void handleClapPolyModulation(ric::mod::Dest dest, int32_t noteId, int16_t channel, int16_t key, float amount) noexcept;
     void handleClapNoteExpression(int32_t noteId, int16_t channel, int16_t key, int expressionId, double value) noexcept;
 
@@ -86,7 +86,9 @@ private:
     struct ChannelState {
         float bendSemis = 0.0f;
         float pressure = 0.0f;
-        float timbre = 0.0f;
+        float slide = 0.0f;
+        float wheel = 0.0f;
+        float bend = 0.0f; // -1..1
         bool sustainPedal = false;
     };
     std::array<ChannelState, 16> channels_{};
@@ -99,6 +101,10 @@ private:
 
     double sampleRate_ = 48000.0;
     int currentMaxPolyphony_ = 8;
+    float velocityToStrike_ = 1.0f;
+    // What the last note was played like, for the clouds once it has died away
+    float lastVelocity_ = 0.0f, lastKey_ = 0.0f, lastRandom_ = 0.0f;
+    void toVoices(int16_t channel, ric::mod::Source s, float value) noexcept;
     uint64_t noteCounter_ = 0;
 
     // Visual telemetry (~60 frames / second, decimated scopes ~10 ms wide)

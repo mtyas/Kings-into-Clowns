@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     proc->setPlayConfigDetails(2, 2, 48000.0, 512);
     proc->prepareToPlay(48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
-    editor->setSize(1280, 800);
+    editor->setSize(1280, 820);
 
     play(*proc, 2.5, { 48, 55, 64 });
     save(*editor, outDir.getChildFile("01_main.png"));
@@ -151,17 +151,36 @@ int main(int argc, char** argv) {
     play(*proc, 1.0, { 57, 64 });
     save(*editor, outDir.getChildFile("08_dynamic_names.png"));
 
-    // Touch mode on
-    if (auto* tides = findChild<ric::ui::TidesPanel>(*editor)) tides->select(0);
-    std::function<juce::TextButton*(juce::Component&)> findTouch = [&](juce::Component& c) -> juce::TextButton* {
-        if (auto* b = dynamic_cast<juce::TextButton*>(&c); b != nullptr && b->getButtonText() == "Touch") return b;
-        for (auto* child : c.getChildren()) if (auto* r = findTouch(*child)) return r;
+    // Waiting for a click on a dial, then the page of a controller
+    std::function<juce::TextButton*(juce::Component&, const juce::String&)> findButton = [&](juce::Component& c, const juce::String& text) -> juce::TextButton* {
+        if (auto* b = dynamic_cast<juce::TextButton*>(&c); b != nullptr && b->getButtonText() == text) return b;
+        for (auto* child : c.getChildren()) if (auto* r = findButton(*child, text)) return r;
         return nullptr;
     };
-    if (auto* touch = findTouch(*editor)) touch->setToggleState(true, juce::sendNotificationSync);
+    auto* tides = findChild<ric::ui::TidesPanel>(*editor);
+    if (tides != nullptr) tides->select(0);
+    if (auto* pick = findButton(*editor, "Pick a dial")) pick->onClick();
     play(*proc, 0.6, {});
-    save(*editor, outDir.getChildFile("09_touch_mode.png"));
-    if (auto* touch = findTouch(*editor)) touch->setToggleState(false, juce::sendNotificationSync);
+    save(*editor, outDir.getChildFile("09_pick_a_dial.png"));
+    if (auto* pick = findButton(*editor, "Click a dial...")) pick->onClick();
+
+    if (auto* kic = dynamic_cast<KingsIntoClownsProcessor*>(proc.get())) {
+        auto& m = kic->getSynthEngine().getModMatrix();
+        m.assignOrUpdateConnection(ric::mod::Source::Velocity, ric::mod::Dest::Level, 0.6f);
+        m.assignOrUpdateConnection(ric::mod::Source::Velocity, ric::mod::Dest::RingsBrightness, 0.25f);
+        m.assignOrUpdateConnection(ric::mod::Source::Velocity, ric::mod::Dest::OscTune, 1.0f / 24.0f);
+    }
+    if (tides != nullptr) tides->select(7);
+    play(*proc, 0.6, { 57, 64 });
+    save(*editor, outDir.getChildFile("10_velocity.png"));
+    if (tides != nullptr) tides->select(11);
+    play(*proc, 0.3, {});
+    save(*editor, outDir.getChildFile("11_pitch_bend.png"));
+    if (auto* w = findButton(*editor, "Workshop")) w->triggerClick();
+    play(*proc, 0.3, {});
+    save(*editor, outDir.getChildFile("12_workshop.png"));
+    if (auto* w = findButton(*editor, "Workshop")) w->triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
 
     if (auto* browser = findChild<ric::ui::PresetBrowserModal>(*editor)) browser->openBrowser();
     juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
