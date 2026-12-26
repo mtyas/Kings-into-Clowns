@@ -367,11 +367,14 @@ the search field finds words in names, categories *and* lines of verse.
 - **Init** starts from a blank page: a plain mallet strike on one string, a light cloud, every
   tide disconnected. It is not in the patch list; ‹ › from Init go to the first / last patch.
 - **The star** beside a patch marks it as a favourite; **Favourites** on the left shows only those.
+- **Last used** lists the patches you were in most recently, **User** your own. **Random** picks any patch of the
+  chosen group, and the ‹ › arrows stay in it too.
 - **Click** a patch to hear it, **double-click** (or press Enter) to choose it and close.
 
 ![Init](images/init.png)
 - **Keep** saves the current sound as a new patch — give it a name and, if you like, a line of verse.
-- **Let go** deletes the selected patch (your own patches only).
+- **Rename** gives a patch of your own another name, and the category chosen on the left. Its star goes along.
+- **Let go** moves the selected patch to the bin (your own patches only).
 - **Import / Export** share `.kicpreset` files (older `.ricpreset` files load too).
 
 Your patches live in your user application-data folder under `mtyas/KingsIntoClowns/Presets`.

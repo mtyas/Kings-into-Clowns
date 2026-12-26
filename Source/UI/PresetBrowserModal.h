@@ -28,12 +28,12 @@ public:
         searchEditor_.onEscapeKey = [this]() { setVisible(false); };
         addAndMakeVisible(searchEditor_);
 
-        saveNameEditor_.setTextToShowWhenEmpty("name a new patch", Palette::kFaint);
+        saveNameEditor_.setTextToShowWhenEmpty("a name for it", Palette::kFaint);
         saveNameEditor_.setFont(Fonts::sans(13.0f));
         saveNameEditor_.setIndents(12, 7);
         addAndMakeVisible(saveNameEditor_);
 
-        poemEditor_.setTextToShowWhenEmpty("and give it a line of verse (optional)", Palette::kFaint);
+        poemEditor_.setTextToShowWhenEmpty("a line of verse", Palette::kFaint);
         poemEditor_.setFont(Fonts::serif(13.0f, true));
         poemEditor_.setIndents(12, 7);
         addAndMakeVisible(poemEditor_);
@@ -46,7 +46,7 @@ public:
 
         deleteBtn_.setButtonText("Let go");
         deleteBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kCoral);
-        deleteBtn_.setTooltip("Delete the selected user patch");
+        deleteBtn_.setTooltip("Moves this patch of yours to the bin");
         deleteBtn_.onClick = [this]() {
             if (presetManager_.deleteCurrentUserPreset()) {
                 rebuildFilteredList();
@@ -54,6 +54,20 @@ public:
             }
         };
         addAndMakeVisible(deleteBtn_);
+
+        renameBtn_.setButtonText("Rename");
+        renameBtn_.setTooltip("Gives this patch of yours the name written on the left, and the category chosen in the list");
+        renameBtn_.onClick = [this]() { renameCurrent(); };
+        addAndMakeVisible(renameBtn_);
+
+        randomBtn_.setButtonText("Random");
+        randomBtn_.setTooltip("Any patch of this group");
+        randomBtn_.onClick = [this]() {
+            presetManager_.loadRandomPreset();
+            rebuildFilteredList();
+            if (onPresetChanged_) onPresetChanged_();
+        };
+        addAndMakeVisible(randomBtn_);
 
         initBtn_.setButtonText("Init");
         initBtn_.setColour(juce::TextButton::buttonOnColourId, Palette::kGold);
@@ -97,16 +111,17 @@ public:
 
     //==========================================================================
     void resized() override {
-        cardBounds_ = getLocalBounds().withSizeKeepingCentre(std::min(860, getWidth() - 80), std::min(560, getHeight() - 80));
+        cardBounds_ = getLocalBounds().withSizeKeepingCentre(std::min(860, getWidth() - 80), std::min(600, getHeight() - 60));
         auto r = cardBounds_.reduced(26, 22);
         r.removeFromTop(48);
 
         auto left = r.removeFromLeft(190);
         r.removeFromLeft(18);
+        const int step = juce::jlimit(18, 30, (left.getHeight() - 76) / std::max(1, static_cast<int>(categoryButtons_.size())));
         int y = left.getY();
         for (auto& btn : categoryButtons_) {
-            btn->setBounds(left.getX(), y, left.getWidth(), 28);
-            y += 33;
+            btn->setBounds(left.getX(), y, left.getWidth(), step - 3);
+            y += step;
         }
 
         auto io = left.removeFromBottom(28);
@@ -116,7 +131,10 @@ public:
         io.removeFromLeft(8);
         exportBtn_.setBounds(io);
 
-        searchEditor_.setBounds(r.removeFromTop(34));
+        auto top = r.removeFromTop(34);
+        randomBtn_.setBounds(top.removeFromRight(84));
+        top.removeFromRight(8);
+        searchEditor_.setBounds(top);
         r.removeFromTop(10);
 
         auto bottom = r.removeFromBottom(34);
@@ -125,9 +143,11 @@ public:
 
         closeBtn_.setBounds(bottom.removeFromRight(84));
         bottom.removeFromRight(8);
-        deleteBtn_.setBounds(bottom.removeFromRight(84));
+        deleteBtn_.setBounds(bottom.removeFromRight(70));
         bottom.removeFromRight(8);
-        saveBtn_.setBounds(bottom.removeFromRight(84));
+        renameBtn_.setBounds(bottom.removeFromRight(76));
+        bottom.removeFromRight(8);
+        saveBtn_.setBounds(bottom.removeFromRight(70));
         bottom.removeFromRight(8);
         saveNameEditor_.setBounds(bottom.removeFromLeft(bottom.getWidth() * 2 / 5));
         bottom.removeFromLeft(8);
@@ -163,41 +183,36 @@ private:
 
         // Categories come from the presets themselves, so every filter shows something
         auto categories = presetManager_.getCategories();
-        categories.insert(juce::jmin(1, categories.size()), kFavourites); // after "All"
+        categories.removeString(ric::core::PresetManager::kOwn);
+        int at = 1; // after "All"
+        for (const char* group : { ric::core::PresetManager::kFavourites, ric::core::PresetManager::kLastUsed, ric::core::PresetManager::kOwn })
+            categories.insert(at++, group);
         for (const auto& cat : categories) {
             auto btn = std::make_unique<juce::TextButton>(cat);
             btn->setColour(juce::TextButton::buttonOnColourId, Palette::kGold);
             btn->onClick = [this, cat]() {
-                selectedCategory_ = cat;
+                presetManager_.setGroup(cat); // the arrows stay in it too
                 rebuildFilteredList();
             };
             addAndMakeVisible(*btn);
             categoryButtons_.push_back(std::move(btn));
         }
-        if (!categories.contains(selectedCategory_)) selectedCategory_ = "All";
+        if (!categories.contains(presetManager_.getGroup())) presetManager_.setGroup(ric::core::PresetManager::kEverything);
         resized();
     }
 
     void rebuildFilteredList() {
         filteredIndices_.clear();
-        favourites_ = juce::StringArray::fromLines(favouritesFile().loadFileAsString().trim());
         const auto query = searchEditor_.getText().trim();
         const auto& all = presetManager_.getAllPresets();
-        for (size_t i = 0; i < all.size(); ++i) {
-            const auto& p = all[i];
-            const bool catOk = selectedCategory_ == "All"
-                            || (selectedCategory_ == "User" && !p.isFactory)
-                            || (selectedCategory_ == kFavourites && favourites_.contains(favouriteKey(p)))
-                            || p.category.equalsIgnoreCase(selectedCategory_);
-            const bool textOk = query.isEmpty()
-                             || p.name.containsIgnoreCase(query)
-                             || p.category.containsIgnoreCase(query)
-                             || p.poemLine.containsIgnoreCase(query);
-            if (catOk && textOk) filteredIndices_.push_back(static_cast<int>(i));
+        for (const int i : presetManager_.listed(presetManager_.getGroup())) {
+            const auto& p = all[static_cast<size_t>(i)];
+            if (query.isEmpty() || p.name.containsIgnoreCase(query) || p.category.containsIgnoreCase(query) || p.poemLine.containsIgnoreCase(query))
+                filteredIndices_.push_back(i);
         }
 
         for (auto& btn : categoryButtons_)
-            btn->setToggleState(btn->getButtonText() == selectedCategory_, juce::dontSendNotification);
+            btn->setToggleState(btn->getButtonText() == presetManager_.getGroup(), juce::dontSendNotification);
 
         presetListBox_.updateContent();
         presetListBox_.deselectAllRows();
@@ -211,6 +226,7 @@ private:
 
         const auto* cur = presetManager_.getCurrentPreset();
         deleteBtn_.setEnabled(cur != nullptr && !cur->isFactory);
+        renameBtn_.setEnabled(deleteBtn_.isEnabled());
         repaint();
     }
 
@@ -234,7 +250,7 @@ private:
             g.fillRoundedRectangle(row, 10.0f);
         }
 
-        const bool starred = favourites_.contains(favouriteKey(p));
+        const bool starred = presetManager_.isFavourite(presetIdx);
         juce::Path star;
         star.addStar({ kStarWidth * 0.5f + 2.0f, row.getCentreY() }, 5, 3.2f, 7.0f);
         g.setColour(starred ? Palette::kGold : Palette::kFaint);
@@ -262,26 +278,18 @@ private:
     // The star marks a patch without loading it
     void toggleFavourite(int row) {
         if (row < 0 || row >= static_cast<int>(filteredIndices_.size())) return;
-        const auto key = favouriteKey(presetManager_.getAllPresets()[static_cast<size_t>(filteredIndices_[static_cast<size_t>(row)])]);
-        auto keys = juce::StringArray::fromLines(favouritesFile().loadFileAsString().trim()); // another window may have changed it
-        keys.removeEmptyStrings();
-        if (keys.contains(key)) keys.removeString(key);
-        else keys.add(key);
-        favouritesFile().getParentDirectory().createDirectory();
-        favouritesFile().replaceWithText(keys.joinIntoString("\n"));
+        presetManager_.toggleFavourite(filteredIndices_[static_cast<size_t>(row)]);
         const auto top = presetListBox_.getViewport()->getViewPosition();
         rebuildFilteredList();
         presetListBox_.getViewport()->setViewPosition(top);
     }
-
-    juce::File favouritesFile() const { return presetManager_.getUserPresetDirectory().getChildFile("favourites.txt"); }
-    template <typename Patch> static juce::String favouriteKey(const Patch& p) { return p.category + "/" + p.name; }
 
     void loadRow(int row) {
         if (row >= 0 && row < static_cast<int>(filteredIndices_.size())) {
             presetManager_.loadPreset(filteredIndices_[static_cast<size_t>(row)]);
             const auto* cur = presetManager_.getCurrentPreset();
             deleteBtn_.setEnabled(cur != nullptr && !cur->isFactory);
+            renameBtn_.setEnabled(deleteBtn_.isEnabled());
             if (onPresetChanged_) onPresetChanged_();
             repaint();
         }
@@ -304,11 +312,39 @@ private:
             const auto* cur = presetManager_.getCurrentPreset();
             name = cur ? cur->name + " (variation)" : "Untitled patch";
         }
-        const juce::String cat = (selectedCategory_ == "All" || selectedCategory_ == "User" || selectedCategory_ == kFavourites) ? "User" : selectedCategory_;
+        const juce::String cat = chosenCategory("User");
         const juce::String poem = poemEditor_.getText().trim().isEmpty() ? "A patch of my own." : poemEditor_.getText().trim();
         presetManager_.saveUserPreset(name, cat, poem);
         saveNameEditor_.clear();
         poemEditor_.clear();
+        rebuildCategories();
+        rebuildFilteredList();
+        if (onPresetChanged_) onPresetChanged_();
+    }
+
+    // The category chosen on the left, unless it's one of the groups that aren't one
+    juce::String chosenCategory(const juce::String& otherwise) const {
+        using PM = ric::core::PresetManager;
+        const auto& g = presetManager_.getGroup();
+        return g == PM::kEverything || g == PM::kFavourites || g == PM::kLastUsed || g == PM::kOwn ? otherwise : g;
+    }
+
+    void renameCurrent() {
+        const auto* cur = presetManager_.getCurrentPreset();
+        if (cur == nullptr || cur->isFactory) return;
+        const auto name = saveNameEditor_.getText().trim();
+        if (name.isEmpty()) { // first the name, then the button again
+            saveNameEditor_.setText(cur->name, false);
+            saveNameEditor_.grabKeyboardFocus();
+            saveNameEditor_.selectAll();
+            return;
+        }
+        if (!presetManager_.renameCurrentUserPreset(name, chosenCategory(cur->category))) {
+            juce::NativeMessageBox::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::WarningIcon).withTitle("Not renamed")
+                                                  .withMessage("Another patch already has that name.").withButton("OK").withAssociatedComponent(this), nullptr);
+            return;
+        }
+        saveNameEditor_.clear();
         rebuildCategories();
         rebuildFilteredList();
         if (onPresetChanged_) onPresetChanged_();
@@ -354,10 +390,7 @@ private:
 
     ric::core::PresetManager& presetManager_;
     std::function<void()> onPresetChanged_;
-    static constexpr const char* kFavourites = "Favourites";
     static constexpr int kStarWidth = 30;
-    juce::String selectedCategory_ = "All";
-    juce::StringArray favourites_;
     std::vector<int> filteredIndices_;
 
     juce::Rectangle<int> cardBounds_;
@@ -368,6 +401,8 @@ private:
     juce::TextEditor poemEditor_;
     juce::TextButton saveBtn_;
     juce::TextButton deleteBtn_;
+    juce::TextButton renameBtn_;
+    juce::TextButton randomBtn_;
     juce::TextButton initBtn_;
     juce::TextButton importBtn_;
     juce::TextButton exportBtn_;

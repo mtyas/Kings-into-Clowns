@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 #include "ABCompareTest.h"
 #include "UndoTest.h"
+#include "DSP/Wrappers/PlaitsWrapper.h"
 #include <iostream>
 
 namespace {
@@ -510,6 +511,57 @@ void screenshots(const juce::File& folder) {
     find(*editor)->onClick();
     save("workshop.png");
 }
+void library() {
+    using PM = ric::core::PresetManager;
+    Rig r;
+    auto& pm = r.p.getPresetManager();
+    const auto name = [&] { return pm.getCurrentPreset()->name; };
+    check(pm.saveUserPreset("Test Patch", "Test Shelf", "a line") && pm.listed(PM::kOwn).size() == 1 && pm.listed("Test Shelf").size() == 1
+              && pm.listed(PM::kLastUsed).front() == pm.getCurrentIndex(), "a patch of your own has its shelf and is among the last used");
+    pm.toggleFavourite(pm.getCurrentIndex());
+    check(pm.renameCurrentUserPreset("Test Patch Two", "Other Shelf") && name() == "Test Patch Two" && pm.isFavourite(pm.getCurrentIndex())
+              && pm.listed(PM::kLastUsed).front() == pm.getCurrentIndex() && pm.listed("Test Shelf").empty() && pm.listed("Other Shelf").size() == 1,
+          "renamed and moved, it keeps its star");
+    pm.saveUserPreset("Test Patch", "Test Shelf", "a line");
+    check(!pm.renameCurrentUserPreset("Test Patch Two", "Test Shelf") && name() == "Test Patch", "it can't take another patch's name");
+
+    const auto shelf = pm.getAllPresets()[0].category;
+    const auto inside = pm.listed(shelf);
+    pm.loadInit();
+    pm.setGroup(shelf);
+    bool within = inside.size() > 1;
+    for (size_t i = 0; i <= inside.size(); ++i) { pm.stepPreset(1); within = within && pm.getCurrentIndex() == inside[i % inside.size()]; }
+    pm.loadInit();
+    pm.stepPreset(-1);
+    within = within && pm.getCurrentIndex() == inside.back();
+    for (int i = 0; i < 20; ++i) { const int was = pm.getCurrentIndex(); pm.loadRandomPreset(); within = within && pm.getCurrentIndex() != was && pm.getCurrentPreset()->category == shelf; }
+    check(within, "the arrows and Random stay on the shelf", shelf);
+    pm.setGroup(PM::kLastUsed);
+    const auto order = pm.listed(PM::kLastUsed);
+    bool same = true;
+    for (size_t i = 1; i < order.size(); ++i) { pm.stepPreset(1); same = same && pm.getCurrentIndex() == order[i]; }
+    check(same && pm.listed(PM::kLastUsed) == order, "stepping through the last used patches keeps their order");
+    pm.setGroup(PM::kEverything);
+    for (int own = 2; --own >= 0;) { pm.loadPreset(pm.listed(PM::kOwn).front()); pm.deleteCurrentUserPreset(); }
+    check(pm.listed(PM::kOwn).empty() && pm.listed(PM::kFavourites).empty(), "let go, they leave nothing behind");
+}
+// The second output of the FM voice: a sine an octave below, with no jump in it
+void subOctave() {
+    ric::dsp::PlaitsWrapper w;
+    w.prepare(kRate);
+    ric::dsp::PlaitsPatch patch;
+    patch.engine = 2;
+    patch.note = 57.0f; // 220 Hz
+    patch.harmonics = 0.1f; patch.timbre = 0.0f; patch.morph = 0.5f;
+    juce::AudioBuffer<float> out(2, 48000);
+    w.triggerStrike();
+    for (int at = 0; at < out.getNumSamples(); at += 24) w.renderSubBlock(patch, true, out.getWritePointer(0, at), out.getWritePointer(1, at), 24);
+    const float octaveBelow = tone(out, 110.0, 0.5, 1);
+    float jump = 0.0f;
+    for (int i = 24001; i < out.getNumSamples(); ++i) jump = std::max(jump, std::abs(out.getSample(1, i) - out.getSample(1, i - 1)));
+    check(octaveBelow > 0.05f && octaveBelow > 10.0f * tone(out, 220.0, 0.5, 1) && jump < octaveBelow * 0.03f, "the FM voice's second output is an octave below",
+          juce::String(octaveBelow, 3) + ", largest step " + juce::String(jump, 4));
+}
 void compare() { check(testABCompare<KingsIntoClownsProcessor>() == 0, "A and B are two separate versions of the sound"); }
 void undo() { check(testUndoStraightAfterChange<KingsIntoClownsProcessor>() == 0, "undo takes back the change just made"); }
 } // namespace
@@ -518,7 +570,7 @@ int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI init;
     const std::vector<std::pair<const char*, void (*)()>> all {
         { "memory", cloudMemory }, { "grains", grains }, { "tempo", tempoLock }, { "loom", loom }, { "morph", morph }, { "voices", voices },
-        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "compare", compare }, { "undo", undo }
+        { "wavetables", wavetables }, { "outputs", outputs }, { "saving", saving }, { "frozen", frozenPitchShifter }, { "library", library }, { "octave", subOctave }, { "compare", compare }, { "undo", undo }
     };
     const juce::String only(argc > 1 ? argv[1] : "");
     if (only == "--screenshots" && argc > 2) { screenshots(juce::File(argv[2])); return 0; }
