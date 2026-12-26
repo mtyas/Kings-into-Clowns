@@ -9,6 +9,16 @@
 
 namespace ric::core {
 
+/** Moves a file to the bin. On Linux, JUCE does so only if there is a bin, and an account that never threw anything away has none yet */
+inline bool moveToBin(const juce::File& file)
+{
+   #if JUCE_LINUX
+    if (! juce::File("~/.Trash").isDirectory())
+        juce::File("~/.local/share/Trash/files").createDirectory();
+   #endif
+    return file.moveToTrash();
+}
+
 class PresetManager {
 public:
     static constexpr const char* kPresetExtension = ".kicpreset";
@@ -251,7 +261,7 @@ public:
         const auto* p = getCurrentPreset();
         if (!p || p->isFactory || !p->userFile.existsAsFile()) return false;
         const auto key = keyOf(*p);
-        if (!p->userFile.moveToTrash()) return false;
+        if (!moveToBin(p->userFile)) return false;
         recent_.rename(key, {});
         favourites_.rename(key, {});
         rescanPresets();
